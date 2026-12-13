@@ -59,9 +59,9 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             number: 1,
             skill_key: "planning_ahead".to_string(),
             title: "Read the RNG".to_string(),
-            subtitle: "Plan with Active + Next + Then".to_string(),
-            goal_text: "Build a 3+ chain ready board with random pieces and at most 2 split drops.".to_string(),
-            rng_note: "100% Random 4-Color RNG from an empty board!".to_string(),
+            subtitle: "Active + Next + 3 Board Zones".to_string(),
+            goal_text: "Build a 3+ chain ready board from random RNG with at most 2 split drops.".to_string(),
+            rng_note: "Empty board · 100% Random RNG".to_string(),
             icon: "🔭".to_string(),
             accent: "#2492ff".to_string(),
             has_rival: false,
@@ -70,10 +70,10 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             id: "live_gtr_builder".to_string(),
             number: 2,
             skill_key: "gtr_foundation".to_string(),
-            title: "Build GTR Live".to_string(),
-            subtitle: "Learn what GTR is & build it yourself".to_string(),
-            goal_text: "Build a real 7/7 GTR core from scratch using random RNG without burying Col 1.".to_string(),
-            rng_note: "Empty board + random RNG! Toss off-colors to Cols 4-6.".to_string(),
+            title: "What Is GTR?".to_string(),
+            subtitle: "Floor Hook, L-Wall & Upper Hook".to_string(),
+            goal_text: "Build a real 7/7 GTR core yourself from random RNG by tossing off-colors right.".to_string(),
+            rng_note: "Empty board · Toss bad colors right".to_string(),
             icon: "🏰".to_string(),
             accent: "#f23855".to_string(),
             has_rival: false,
@@ -82,10 +82,10 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             id: "live_transition".to_string(),
             number: 3,
             skill_key: "transitions".to_string(),
-            title: "Turn the Corner".to_string(),
-            subtitle: "Zabuton cushion & 2nd floor from RNG".to_string(),
-            goal_text: "Lay a fresh 3rd-color cushion over GTR & drop your 4th Trigger color on Col 1 Row 5!".to_string(),
-            rng_note: "Randomly colored GTR + random RNG every run!".to_string(),
+            title: "Transitions".to_string(),
+            subtitle: "Zabuton Cushion & Floor 2 Turn".to_string(),
+            goal_text: "Lay a fresh 3rd-color cushion over GTR & drop your 4th Trigger color on Col 1 Row 5.".to_string(),
+            rng_note: "Shuffled GTR · Random RNG".to_string(),
             icon: "🌈".to_string(),
             accent: "#ffd426".to_string(),
             has_rival: false,
@@ -94,34 +94,58 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             id: "live_key_puyo".to_string(),
             number: 4,
             skill_key: "key_puyos".to_string(),
-            title: "Hunt the Key Puyo".to_string(),
-            subtitle: "Suspend a floating key without popping early".to_string(),
-            goal_text: "Toss non-key colors aside cleanly, then drop a suspended Key Puyo to unlock 4+ chains!".to_string(),
-            rng_note: "Randomly colored board + random RNG! Wait patiently for your key.".to_string(),
+            title: "Making Keys".to_string(),
+            subtitle: "Suspend Keys & Dodge Early Pops".to_string(),
+            goal_text: "Stay patient through off-colors, then drop a suspended Key Puyo to unlock 4+ chains!".to_string(),
+            rng_note: "Shuffled board · Random RNG".to_string(),
             icon: "🔑".to_string(),
             accent: "#8a4fe0".to_string(),
             has_rival: false,
         },
         LiveStageInfo {
-            id: "live_stalling".to_string(),
+            id: "live_extension".to_string(),
             number: 5,
+            skill_key: "transitions".to_string(),
+            title: "Extend on Top!".to_string(),
+            subtitle: "New Trigger Pops Old Trigger -> New Key".to_string(),
+            goal_text: "Convert your Row 4 trigger into a suspended key beneath a NEW trigger to hit 5+ chains!".to_string(),
+            rng_note: "Trigger Conversion · Random RNG".to_string(),
+            icon: "🚀".to_string(),
+            accent: "#ff5c93".to_string(),
+            has_rival: false,
+        },
+        LiveStageInfo {
+            id: "live_tail_extension".to_string(),
+            number: 6,
+            skill_key: "key_puyos".to_string(),
+            title: "Tail Extensions".to_string(),
+            subtitle: "Turn Right-Side Trash Into +1/+2 Links".to_string(),
+            goal_text: "Keep GTR safe on the left while inserting a suspended back-end tail key to hit 4+ chains!".to_string(),
+            rng_note: "Rensa Bi Tails · Random RNG".to_string(),
+            icon: "🌊".to_string(),
+            accent: "#00a6c7".to_string(),
+            has_rival: false,
+        },
+        LiveStageInfo {
+            id: "live_stalling".to_string(),
+            number: 7,
             skill_key: "stalling".to_string(),
-            title: "Side Stall Master".to_string(),
-            subtitle: "Turn right-side colors into a 2-chain poke".to_string(),
+            title: "Midgame Stalls".to_string(),
+            subtitle: "Quick 2-Chain Pokes Without Breaking GTR".to_string(),
             goal_text: "Build & fire a 2+ chain poke on Cols 5-6 while keeping your 3+ chain GTR untouched!".to_string(),
-            rng_note: "Randomly colored GTR + random RNG! Turn right-side drops into ammo.".to_string(),
+            rng_note: "Side Ammo · Random RNG".to_string(),
             icon: "⚡".to_string(),
             accent: "#16a85c".to_string(),
             has_rival: false,
         },
         LiveStageInfo {
             id: "live_counter_vs_accept".to_string(),
-            number: 6,
+            number: 8,
             skill_key: "counter_vs_accept".to_string(),
             title: "Counter vs Eat".to_string(),
-            subtitle: "Live Battle with real garbage math".to_string(),
-            goal_text: "Play a live random-RNG battle: eat 1-row pokes, counter heavy attacks, or KO your rival!".to_string(),
-            rng_note: "Full live random RNG match with Sousai vs Uke coaching!".to_string(),
+            subtitle: "Live Battle · Sousai vs Uke Math".to_string(),
+            goal_text: "Eat 1-row pokes, stall or extend when short, counter heavy attacks, or KO your rival!".to_string(),
+            rng_note: "Live CPU Match · Random RNG".to_string(),
             icon: "🛡️".to_string(),
             accent: "#ff7e29".to_string(),
             has_rival: true,
@@ -159,6 +183,18 @@ pub fn create_live_stage_setup(stage_id: &str, seed: u64) -> LiveStageSetup {
     let empty = Board::new();
     let gtr_3chain = Board::from_rows_top_down(&["RBG...", "RRBG..", "BBGG.."]);
     let gtr_no_key = Board::from_rows_top_down(&["YYY...", "RBG...", "RRBG..", "BBGG.."]);
+    let gtr_4chain_extend = Board::from_rows_top_down(&[
+        "R.....",
+        "YYY...",
+        "RBGB..",
+        "RRBG..",
+        "BBGG..",
+    ]);
+    let gtr_tail_setup = Board::from_rows_top_down(&[
+        "RBG...",
+        "RRBGY.",
+        "BBGGYY",
+    ]);
 
     let (board, opponent, incoming, goal) = match stage.id.as_str() {
         "live_plan_ahead" => (empty, empty, 0, CoachGoal::PlanAhead),
@@ -171,6 +207,18 @@ pub fn create_live_stage_setup(stage_id: &str, seed: u64) -> LiveStageSetup {
         ),
         "live_key_puyo" => (
             permute_board_colors(&gtr_no_key, seed),
+            empty,
+            0,
+            CoachGoal::KeyPuyo,
+        ),
+        "live_extension" => (
+            permute_board_colors(&gtr_4chain_extend, seed),
+            empty,
+            0,
+            CoachGoal::Transition,
+        ),
+        "live_tail_extension" => (
+            permute_board_colors(&gtr_tail_setup, seed),
             empty,
             0,
             CoachGoal::KeyPuyo,
@@ -200,6 +248,26 @@ fn pair_label(p: Pair) -> String {
     } else {
         format!("{}/{}", color_name(p.axis), color_name(p.child))
     }
+}
+
+/// Checks whether the player has started a new trigger color on Row 5 (y=4, cols 1..=2)
+/// above their Row 4 Cushion (`cush`), and whether an old-trigger key sits above it!
+fn inspect_extension_progress(board: &Board, cush: u8) -> (u8, bool) {
+    if cush == EMPTY {
+        return (EMPTY, false);
+    }
+    let mut new_trig_color = EMPTY;
+    let mut key_trapped = false;
+    for x in 1..=2 {
+        let c4 = board.get(x, 4);
+        if (RED..=YELLOW).contains(&c4) && c4 != cush {
+            new_trig_color = c4;
+            if board.get(x, 5) == cush || board.get(x, 6) == cush {
+                key_trapped = true;
+            }
+        }
+    }
+    (new_trig_color, key_trapped)
 }
 
 fn build_checklist(
@@ -309,6 +377,57 @@ fn build_checklist(
                 },
             ]
         }
+        "live_extension" => {
+            let cush = gtr.cushion_color;
+            let cush_lbl = if cush != EMPTY { color_name(cush) } else { "Old Trigger" };
+            let (new_trig, key_trapped) = inspect_extension_progress(board, cush);
+            let s1 = new_trig != EMPTY || pot_chains >= 5;
+            let s2 = key_trapped || pot_chains >= 5;
+            let s3 = pot_chains >= 5;
+            let new_lbl = if new_trig != EMPTY { color_name(new_trig) } else { "New Trigger" };
+            vec![
+                ChecklistStep {
+                    label: format!("Place a NEW color ({}) on Row 5 above {}", new_lbl, cush_lbl),
+                    done: s1,
+                    active: !s1,
+                },
+                ChecklistStep {
+                    label: format!("Trap 1 {} ABOVE {} as a NEW suspended Key!", cush_lbl, new_lbl),
+                    done: s2,
+                    active: s1 && !s2,
+                },
+                ChecklistStep {
+                    label: format!("Complete 3 {} -> Reach 5+ Chain Ready ({}/5 ch)", new_lbl, pot_chains.min(5)),
+                    done: s3,
+                    active: s1 && s2 && !s3,
+                },
+            ]
+        }
+        "live_tail_extension" => {
+            let diag = diagnose_board(board, 0);
+            let tail_color = board.get(4, 0);
+            let tail_lbl = if tail_color != EMPTY { color_name(tail_color) } else { "Tail Color" };
+            let s1 = gtr.core_matches >= 6 && !gtr.trigger_buried;
+            let s2 = pot_chains >= 4;
+            let s3 = pot_chains >= 4 && diag.tail_density >= 2;
+            vec![
+                ChecklistStep {
+                    label: "Keep Left GTR safe & do NOT touch the 3-group on Cols 5-6!".to_string(),
+                    done: s1,
+                    active: !s1,
+                },
+                ChecklistStep {
+                    label: format!("Drop 1 suspended {} key on Col 4 above your Green/Tail link", tail_lbl),
+                    done: s2,
+                    active: s1 && !s2,
+                },
+                ChecklistStep {
+                    label: format!("Upgrade GTR from 3-ch to 4+ Chain via the Tail ({}/4 ch)", pot_chains.min(4)),
+                    done: s3,
+                    active: s1 && !s3,
+                },
+            ]
+        }
         "live_stalling" => {
             let diag = diagnose_board(board, 0);
             let s1 = pot_chains >= 3;
@@ -398,8 +517,6 @@ fn build_checklist(
     }
 }
 
-/// Real-time concept-driven coaching for random RNG!
-/// Teaches the player WHY and HOW to think about the current random pair instead of spoon-feeding a shadow!
 #[allow(clippy::too_many_arguments)]
 pub fn compute_live_turn_guidance(
     board: &Board,
@@ -477,7 +594,7 @@ pub fn compute_live_turn_guidance(
                 "Lay Row 4 Cushion (3rd Color)".to_string()
             };
             let msg = format!(
-                "Silky corner turn! Clearing your {} Zabuton now drops {} straight into your GTR for a {}-chain!",
+                "Silky corner turn! Clearing your {} Zabuton now drops {} straight into GTR for a {}-chain!",
                 color_name(gtr.cushion_color),
                 color_name(gtr.trigger_color),
                 pot_chains
@@ -502,6 +619,51 @@ pub fn compute_live_turn_guidance(
             };
             let msg = format!(
                 "Boom! You stayed patient through random off-colors and dropped the floating key to unlock a {}-chain!",
+                pot_chains
+            );
+            (pct, label, cleared, msg)
+        }
+        "live_extension" => {
+            let (new_trig, key_trapped) = inspect_extension_progress(board, gtr.cushion_color);
+            let cleared = pot_chains >= 5 && !board.is_topped_out();
+            let pct = if cleared {
+                100
+            } else if key_trapped {
+                75
+            } else if new_trig != EMPTY {
+                45
+            } else {
+                20
+            };
+            let label = if cleared {
+                format!("Extended to {}-Chain!", pot_chains)
+            } else if key_trapped {
+                format!("Key Trapped! Add {} to hit 5-ch!", color_name(new_trig))
+            } else {
+                format!("Chain: {}/5 (Convert Row 4 Trigger!)", pot_chains)
+            };
+            let msg = format!(
+                "Real Trigger Conversion!! You wrapped your former trigger into a new suspended key beneath a brand-new trigger for a {}-chain!",
+                pot_chains
+            );
+            (pct, label, cleared, msg)
+        }
+        "live_tail_extension" => {
+            let cleared = pot_chains >= 4 && !gtr.trigger_buried && !board.is_topped_out();
+            let pct = if cleared {
+                100
+            } else if pot_chains >= 3 {
+                45
+            } else {
+                20
+            };
+            let label = if cleared {
+                format!("Tail Linked! ({}-ch Ready)", pot_chains)
+            } else {
+                format!("GTR 3-ch -> Add Back-End Key ({}/4)", pot_chains)
+            };
+            let msg = format!(
+                "Awesome Rensa Bi! That suspended back-end key turned your right side into a real {}-chain!",
                 pot_chains
             );
             (pct, label, cleared, msg)
@@ -538,7 +700,7 @@ pub fn compute_live_turn_guidance(
         }
     };
 
-    // 2. Live incoming garbage -> Counter vs Eat concept coaching!
+    // 2. Live incoming garbage -> Counter vs Eat concept coaching
     if incoming_garbage > 0 {
         let tac = analyze_counter_vs_accept(
             board,
@@ -617,13 +779,138 @@ pub fn compute_live_turn_guidance(
         };
     }
 
-    // 3. Lookahead calculation (kept for on-demand Hint button & off-color detection!)
+    // 3. Lookahead calculation (kept for on-demand Hint button & off-color detection)
     let recs = recommend_moves(board, active, next1, next2, goal, elapsed_secs);
     let best_pl = recs.first().map(|r| r.placement);
     let lands_right = best_pl
         .and_then(|pl| pl.columns())
         .map(|(ax, cx, _)| ax >= 3 && cx >= 3)
         .unwrap_or(false);
+
+    // Stage 5: Trigger Conversion / Extending on Top!
+    if stage_id == "live_extension" && pot_chains < 5 {
+        let cush = gtr.cushion_color;
+        let cush_lbl = if cush != EMPTY { color_name(cush) } else { "Row 4 Trigger" };
+        let (new_trig, key_trapped) = inspect_extension_progress(board, cush);
+        let has_cush = cush != EMPTY && (active.axis == cush || active.child == cush);
+
+        if new_trig == EMPTY {
+            if active.axis == cush && active.child == cush {
+                return LiveTurnGuidance {
+                    action_badge: "DON'T FIRE EARLY!".to_string(),
+                    badge_tone: "coral".to_string(),
+                    mood: "sweat".to_string(),
+                    coach_line: format!(
+                        "Double {} would fire your 4-chain immediately if dropped on Row 4! Toss it over to Cols 5-6 — we want a FRESH color on top of {} first!",
+                        cush_lbl, cush_lbl
+                    ),
+                    checklist,
+                    recommended_placement: best_pl,
+                    throw_to_side: true,
+                    stage_progress_pct: progress_pct,
+                    stage_progress_label: progress_label,
+                    stage_cleared,
+                    clear_message,
+                };
+            }
+            if has_cush {
+                let other = if active.axis == cush { active.child } else { active.axis };
+                return LiveTurnGuidance {
+                    action_badge: "CONVERT TRIGGER NOW! 🚀".to_string(),
+                    badge_tone: "lav".to_string(),
+                    mood: "cheer".to_string(),
+                    coach_line: format!(
+                        "Jackpot pair ({})! Stand it vertically on Col 2 with {} on the BOTTOM (new trigger!) and {} on TOP (your old trigger trapped as a NEW suspended key)!",
+                        pair_label(active),
+                        color_name(other),
+                        cush_lbl
+                    ),
+                    checklist,
+                    recommended_placement: best_pl,
+                    throw_to_side: false,
+                    stage_progress_pct: progress_pct,
+                    stage_progress_label: progress_label,
+                    stage_cleared,
+                    clear_message,
+                };
+            }
+            return LiveTurnGuidance {
+                action_badge: "START NEW TRIGGER!".to_string(),
+                badge_tone: "sky".to_string(),
+                mood: "sparkle".to_string(),
+                coach_line: format!(
+                    "Great fresh colors ({})! Put one on Col 2/3 Row 5 right above your {} cushion — that starts your NEW trigger! Next we'll trap 1 {} ABOVE it!",
+                    pair_label(active),
+                    cush_lbl,
+                    cush_lbl
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: false,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        } else {
+            let new_lbl = color_name(new_trig);
+            let has_new = active.axis == new_trig || active.child == new_trig;
+            if !key_trapped && has_cush {
+                return LiveTurnGuidance {
+                    action_badge: "TRAP OLD TRIGGER AS KEY! 🔑".to_string(),
+                    badge_tone: "mint".to_string(),
+                    mood: "cheer".to_string(),
+                    coach_line: format!(
+                        "{} arrived! Place ONE {} directly ON TOP of your {} on Col 2/3 — it stays suspended as your NEW KEY without firing early!",
+                        cush_lbl, cush_lbl, new_lbl
+                    ),
+                    checklist,
+                    recommended_placement: best_pl,
+                    throw_to_side: false,
+                    stage_progress_pct: progress_pct,
+                    stage_progress_label: progress_label,
+                    stage_cleared,
+                    clear_message,
+                };
+            }
+            if has_new {
+                return LiveTurnGuidance {
+                    action_badge: "FINISH NEW TRIGGER! 🚀".to_string(),
+                    badge_tone: "mint".to_string(),
+                    mood: "sparkle".to_string(),
+                    coach_line: format!(
+                        "{} (your new trigger!) arrived! Group 3 {}s together beside Col 2-3 so popping {} drops your trapped {} key for a 5-chain!",
+                        new_lbl, new_lbl, new_lbl, cush_lbl
+                    ),
+                    checklist,
+                    recommended_placement: best_pl,
+                    throw_to_side: false,
+                    stage_progress_pct: progress_pct,
+                    stage_progress_label: progress_label,
+                    stage_cleared,
+                    clear_message,
+                };
+            }
+            return LiveTurnGuidance {
+                action_badge: "TOSS TO RIGHT →".to_string(),
+                badge_tone: "gold".to_string(),
+                mood: "thinking".to_string(),
+                coach_line: format!(
+                    "{} aren't your {} new trigger or {} key yet! Toss them over to Cols 5-6 so your 2nd floor stays wide open!",
+                    pair_label(active),
+                    new_lbl,
+                    cush_lbl
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: true,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+    }
 
     let matching_key = diag
         .key_opportunities
@@ -634,7 +921,7 @@ pub fn compute_live_turn_guidance(
         .iter()
         .find(|h| h.color == active.axis || h.color == active.child);
 
-    // Stage 5: Stalling principle coaching
+    // Stage 7: Stalling principle coaching
     if stage_id == "live_stalling" || goal == CoachGoal::StallHarass {
         let stalls = find_stall_options(board, active, elapsed_secs);
         if let Some(st) = stalls.iter().find(|s| s.stall_chains >= 2) {
@@ -673,18 +960,33 @@ pub fn compute_live_turn_guidance(
         };
     }
 
-    // Key Puyo concept spotlight
+    // Key Puyo concept spotlight (Stage 4, Stage 6 Tail Extensions, and Free Play!)
     if let Some(kp) = matching_key {
+        let is_tail = kp.col >= 3;
         return LiveTurnGuidance {
-            action_badge: "KEY COLOR ARRIVED! 🔑".to_string(),
+            action_badge: if is_tail {
+                "TAIL KEY ARRIVED! 🌊".to_string()
+            } else {
+                "KEY COLOR ARRIVED! 🔑".to_string()
+            },
             badge_tone: "lav".to_string(),
             mood: "sparkle".to_string(),
-            coach_line: format!(
-                "Remember how Key Puyos work: dropping {} on top of the color that clears BEFORE it stays suspended, bridging your chain from {} to {} chains!",
-                color_name(kp.color),
-                kp.base_chains,
-                kp.extended_chains
-            ),
+            coach_line: if is_tail {
+                format!(
+                    "Back-end Key Puyo! Dropping {} onto Col {} (above your earlier chain color!) stays suspended and adds +1 full link to the BACK of your GTR ({} -> {} chains)!",
+                    color_name(kp.color),
+                    kp.col + 1,
+                    kp.base_chains,
+                    kp.extended_chains
+                )
+            } else {
+                format!(
+                    "Remember how Key Puyos work: dropping {} on top of the color that clears BEFORE it stays suspended, bridging your chain from {} to {} chains!",
+                    color_name(kp.color),
+                    kp.base_chains,
+                    kp.extended_chains
+                )
+            },
             checklist,
             recommended_placement: best_pl,
             throw_to_side: false,
@@ -695,9 +997,9 @@ pub fn compute_live_turn_guidance(
         };
     }
 
-    // Early Pop Hazard concept warning
+    // Early Pop Hazard warning
     if let Some(hz) = matching_hazard {
-        if stage_id == "live_key_puyo" || pot_chains >= 3 {
+        if stage_id == "live_key_puyo" || stage_id == "live_tail_extension" || pot_chains >= 3 {
             return LiveTurnGuidance {
                 action_badge: "WATCH FOR EARLY POP!".to_string(),
                 badge_tone: "coral".to_string(),
@@ -720,7 +1022,7 @@ pub fn compute_live_turn_guidance(
         }
     }
 
-    // GTR & Transition concept coaching (teaches the WHY & STRUCTURE, never just coordinates!)
+    // GTR & Transition concept coaching
     if stage_id == "live_gtr_builder"
         || stage_id == "live_transition"
         || goal == CoachGoal::BalancedGtr
@@ -731,7 +1033,6 @@ pub fn compute_live_turn_guidance(
         let has_hook = hook != EMPTY && (active.axis == hook || active.child == hook);
         let has_trig = trig != EMPTY && (active.axis == trig || active.child == trig);
 
-        // Empty board: explain how GTR picks its colors dynamically from RNG!
         if gtr.stage == GtrStage::Empty {
             let next_str = next1
                 .map(|n| format!(" (NEXT is {})", pair_label(n)))
@@ -741,7 +1042,7 @@ pub fn compute_live_turn_guidance(
                 badge_tone: "sky".to_string(),
                 mood: "happy".to_string(),
                 coach_line: format!(
-                    "Start GTR with {}!{} Put 2 matching Puyos flat on Cols 1-2 Row 1 as your Hook base — or if split, seed Col 1 & Col 2 and let NEXT decide which color is your Hook!",
+                    "Start GTR with {}!{} Put 2 matching Puyos flat on Cols 1-2 Row 1 as your Hook base — or if split, seed Col 1 & Col 2 and let NEXT decide your Hook!",
                     pair_label(active),
                     next_str
                 ),
@@ -755,7 +1056,6 @@ pub fn compute_live_turn_guidance(
             };
         }
 
-        // Off-colors while building GTR -> explain WHY we throw them right (or use as Col 3 seat!)
         if gtr.core_matches >= 2 && gtr.core_matches < 7 && !has_hook && !has_trig {
             let needs_col3_seat = board.col_height(2) == 0;
             let line = if needs_col3_seat {
@@ -793,7 +1093,6 @@ pub fn compute_live_turn_guidance(
             };
         }
 
-        // Needed GTR color arrived -> explain the exact GTR role!
         if gtr.core_matches > 0 && gtr.core_matches < 7 && (has_hook || has_trig) {
             let floor_hook_done = board.get(0, 0) == hook && board.get(1, 0) == hook;
             let trig_done =
@@ -835,7 +1134,6 @@ pub fn compute_live_turn_guidance(
             };
         }
 
-        // GTR Complete -> teach the Zabuton Cushion & Transition Key concept!
         if gtr.core_matches >= 6 && !gtr.transition_key_placed {
             if gtr.cushion_ready && has_trig {
                 return LiveTurnGuidance {
@@ -974,8 +1272,43 @@ mod tests {
     }
 
     #[test]
-    fn test_all_6_live_rng_stages_generate_clean_boards() {
-        for stage in all_live_stages() {
+    fn test_trigger_conversion_stage_detects_new_trigger_and_trapped_key() {
+        // 4-chain GTR + Zabuton ready (Yellow on Row 4)
+        let b = Board::from_rows_top_down(&[
+            "R.....",
+            "YYY...",
+            "RBGB..",
+            "RRBG..",
+            "BBGG..",
+        ]);
+        // RNG deals (GREEN, YELLOW) — ideal Trigger Conversion pair!
+        let g = compute_live_turn_guidance(
+            &b,
+            &Board::new(),
+            Pair::new(GREEN, YELLOW),
+            Some(Pair::new(GREEN, GREEN)),
+            None,
+            "live_extension",
+            CoachGoal::Transition,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
+        assert!(
+            g.action_badge.contains("CONVERT"),
+            "Expected Trigger Conversion callout for (Green, Yellow): {:?}",
+            g
+        );
+    }
+
+    #[test]
+    fn test_all_8_live_rng_stages_generate_clean_boards() {
+        let stages = all_live_stages();
+        assert_eq!(stages.len(), 8);
+        for stage in stages {
             let setup = create_live_stage_setup(&stage.id, 12345);
             let mut b = Board::from_vec(&setup.board_cells);
             assert!(!b.is_topped_out());

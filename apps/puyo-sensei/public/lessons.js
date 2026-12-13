@@ -24,7 +24,7 @@ export const STAGE_LESSONS = {
         bullets: [
           "Every piece you drop shapes the floor for NEXT and THEN.",
           "Dropping flat across matching heights avoids slow split drops (chigiri).",
-          "In real matches, smooth flat columns let you react twice as fast!",
+          "Smooth flat columns let you play faster and keep all options open!",
         ],
         frames: [
           {
@@ -66,7 +66,7 @@ export const STAGE_LESSONS = {
       },
       {
         heading: "Now Build It Yourself (No Ghost!)",
-        caption: "Real random 4-color RNG — you make the calls!",
+        caption: "Real random 4-color RNG — you make every call!",
         bullets: [
           "Goal: Reach a 3+ Chain Ready board in 5+ drops with at most 2 split drops.",
           "Auto Ghost is OFF so your brain learns to read NEXT & THEN naturally.",
@@ -85,15 +85,15 @@ export const STAGE_LESSONS = {
   },
 
   live_gtr_builder: {
-    title: "Stage 2: What Is GTR & How to Set It Up",
+    title: "Stage 2: What Is GTR & Why It Is King",
     slides: [
       {
-        heading: "What Does GTR Actually Mean?",
+        heading: "Why GTR? (Unlike Tetris, One Setup Rules!)",
         caption: "Great Tanaka Rensa: 7 Puyos using ANY 2 colors!",
         bullets: [
-          "1. Floor Hook (2 Blue): Put 2 matching Puyos on Cols 1 & 2 Row 1.",
-          "2. L-Trigger (3 Red): Build a 3-puyo L right above them (acts like a wall!).",
-          "3. Upper Hook (2 Blue): Put 1 on Col 2 Row 3 & 1 on Col 3 Row 2 (on any Col 3 seat!).",
+          "Unlike Tetris (which has 15+ openers), GTR is the best universal setup in Puyo Puyo!",
+          "1. Floor Hook (2 Blue): 2 matching Puyos on Cols 1 & 2 Row 1.",
+          "2. L-Trigger (3 Red) + 3. Upper Hook (2 Blue at C2R3 & C3R2 on a Col 3 seat!).",
         ],
         frames: [
           {
@@ -144,7 +144,7 @@ export const STAGE_LESSONS = {
             duration: 1100,
           },
           {
-            label: "And Col 3's Green drops right into your right-side tail!",
+            label: "And Col 3's Green feeds straight into your right-side tail!",
             cells: parseBoard(["......", "......", "......", "......", "..G..."]),
             highlight: [[2, 0]],
             duration: 1100,
@@ -152,10 +152,10 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "How to Build GTR With Random RNG!",
+        heading: "How to Build GTR With Messy Random RNG!",
         caption: "The secret PPT never tells you: TOSS OFF-COLORS RIGHT!",
         bullets: [
-          "Whatever 2 colors you start with on Cols 1-2 become your Hook & Trigger!",
+          "Whatever 2 colors you start on Cols 1-2 become your Hook & Trigger!",
           "Got a 3rd or 4th color? Put 1 on Col 3 Row 1 (seat), and toss extras to Cols 4-6!",
           "NEVER dump random colors onto Col 1 or you bury your L-Trigger!",
         ],
@@ -178,15 +178,15 @@ export const STAGE_LESSONS = {
   },
 
   live_transition: {
-    title: "Stage 3: Turning the Corner (Zabuton)",
+    title: "Stage 3: Transitions (Zabuton & Floor 2)",
     slides: [
       {
         heading: "How Do Chains Turn Onto Floor 2?",
         caption: "Lay a flat 3rd-color Cushion (Zabuton) on Row 4!",
         bullets: [
-          "Once GTR is built, you can't just stack forever to the right.",
+          "GTR is king because turning onto Floor 2 takes just ONE flat Cushion!",
           "Lay a fresh 3rd color (here Yellow) flat across Row 4 on Cols 1 & 2.",
-          "NEVER use your Trigger or Hook color on Row 4 — they will fuse and ruin GTR!",
+          "NEVER put your Trigger or Hook color on Row 4 — they will fuse and ruin GTR!",
         ],
         frames: [
           {
@@ -264,7 +264,7 @@ export const STAGE_LESSONS = {
   },
 
   live_key_puyo: {
-    title: "Stage 4: Key Puyos & Exact Drop Timing",
+    title: "Stage 4: Making Keys & Drop Timing",
     slides: [
       {
         heading: "Why Chains Die Early (Missing Key!)",
@@ -272,7 +272,7 @@ export const STAGE_LESSONS = {
         bullets: [
           "Here Yellow clears cleanly — but Red only has 3 Puyos below it!",
           "Because nothing falls onto Red, the chain stops dead at a 1-chain!",
-          "That single missing Red on Col 1 Row 5 is called a Key Puyo.",
+          "A Key Puyo is that 1 missing puyo suspended ABOVE an earlier color.",
         ],
         frames: [
           {
@@ -290,7 +290,7 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Drop the Key — Notice It Stays Suspended!",
+        heading: "Make a Key — Notice It Stays Suspended!",
         caption: "A Key Puyo sits quietly WITHOUT popping early!",
         bullets: [
           "Drop 1 Red onto Col 1 Row 5 right above Yellow — it does NOT pop!",
@@ -332,16 +332,166 @@ export const STAGE_LESSONS = {
     ],
   },
 
-  live_stalling: {
-    title: "Stage 5: Midgame Stalling & Side Pokes",
+  live_extension: {
+    title: "Stage 5: Extend on Top (Trigger Conversion!)",
     slides: [
       {
-        heading: "Turn Your Right-Side Drops Into Ammo!",
-        caption: "Left (Cols 1-4) = Main GTR · Right (Cols 5-6) = Poke Zone!",
+        heading: "Convert Your Old Trigger Into a NEW Key!",
+        caption: "How pros turn a 4-chain into 5, 6, 7+ chains on Floor 2!",
         bullets: [
-          "Instead of dumping random colors chaotically on Cols 5-6...",
-          "Pair them into a fast 2-chain poke sitting off to the side!",
+          "Right now Yellow (Row 4) is your trigger (4-chain). Don't stop there!",
+          "1. Place a NEW trigger color (Green!) right ON TOP of Yellow (Col 2 Row 5).",
+          "2. Put 1 Yellow RIGHT ON TOP of Green (Col 2 Row 6) — your old trigger is now a NEW KEY!",
+        ],
+        frames: [
+          {
+            label: "Current 4-Chain: Yellow on Row 4 is your trigger",
+            cells: parseBoard(["......", "......", "R.....", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            highlight: [[0, 3], [1, 3], [2, 3]],
+            duration: 1400,
+          },
+          {
+            label: "Put Green on Col 2 + Trap 1 Yellow ABOVE Green!",
+            cells: parseBoard(["......", ".Y....", "RG....", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            highlight: [[1, 4], [1, 5]],
+            duration: 1700,
+          },
+          {
+            label: "Add 2 more Greens on Col 3 -> Green is your NEW Trigger!",
+            cells: parseBoard(["......", ".YG...", "RGG...", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            highlight: [[1, 4], [2, 4], [2, 5]],
+            duration: 1900,
+          },
+        ],
+      },
+      {
+        heading: "Watch New Trigger -> Old Trigger (Key!) -> 5 CHAIN!",
+        caption: "Your new Green trigger pops & drops your trapped Yellow key!",
+        bullets: [
+          "1. Drop 4th Green on Col 3 -> NEW Trigger (Green) clears!",
+          "2. The trapped Yellow on Col 2 Row 6 drops straight onto Yellow -> 2 CHAIN!",
+          "3. Yellow drops Red -> Red -> Blue -> Green -> 5 CHAIN!!",
+        ],
+        frames: [
+          {
+            label: "1. Fire NEW Trigger (Green) on Col 3!",
+            cells: parseBoard(["..G...", ".YG...", "RGG...", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            flash: [[1, 4], [2, 4], [2, 5], [2, 6]],
+            duration: 1100,
+          },
+          {
+            label: "2. Trapped Yellow Key drops onto Row 4 -> 2 CHAIN!",
+            cells: parseBoard(["......", "......", "RY....", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            flash: [[0, 3], [1, 3], [2, 3], [1, 4]],
+            duration: 1100,
+          },
+          {
+            label: "3. Red Key drops onto GTR -> 3 CHAIN!",
+            cells: parseBoard(["......", "......", "......", "R.....", "RBGB..", "RRBG..", "BBGG.."]),
+            flash: [[0, 1], [1, 1], [0, 2], [0, 3]],
+            duration: 1100,
+          },
+          {
+            label: "4. Blue Hook -> 5. Green Tail = 5 CHAIN EXTENSION!!",
+            cells: parseBoard(["......", "......", "......", "......", "..GB..", ".BBG..", "BBGG.."]),
+            flash: [[0, 0], [1, 0], [1, 1], [2, 1]],
+            duration: 1300,
+          },
+        ],
+      },
+      {
+        heading: "Repeat Forever: Turn 5-Chain Into 6-Chain!",
+        caption: "Put Blue on top of Green + trap 4th Green on top of Blue!",
+        bullets: [
+          "Every extension is the EXACT same move: New Color below + 1 Old Trigger above!",
+          "In Stage 5, convert your Row 4 trigger into a 5+ Chain using real random RNG!",
+          "Toss off-colors cleanly to Cols 5-6 so your 2nd floor stays open!",
+        ],
+        frames: [
+          {
+            label: "Same trick again: Put Blue + trapped Green on top -> 6 CHAIN!",
+            cells: parseBoard(["..G...", ".YBB..", "RGGB..", "YYY...", "RBGB..", "RRBG..", "BBGG.."]),
+            highlight: [[2, 6], [2, 5], [3, 5], [3, 4]],
+            duration: 2200,
+          },
+        ],
+      },
+    ],
+  },
+
+  live_tail_extension: {
+    title: "Stage 6: Tail Extensions (Back-End Keys!)",
+    slides: [
+      {
+        heading: "Turn Your Right-Side 'Trash' Into Free Chains!",
+        caption: "Extending the BACK of GTR (Rensa Bi) goes way beyond Stairs!",
+        bullets: [
+          "While building GTR on Cols 1-3, you tossed extra colors onto Cols 4-6.",
+          "Here 3 Yellows sit neatly on Cols 5-6 — but firing GTR is only a 3-chain!",
+          "Why? Because nothing falls onto those 3 Yellows when Green pops!",
+        ],
+        frames: [
+          {
+            label: "3-Chain GTR on left · 3 Yellows waiting on Cols 5-6",
+            cells: parseBoard(["......", "......", "RBG...", "RRBGY.", "BBGGYY"]),
+            highlight: [[4, 0], [5, 0], [4, 1]],
+            duration: 1900,
+          },
+        ],
+      },
+      {
+        heading: "Drop 1 Suspended Tail Key Above Col 4!",
+        caption: "Place Yellow directly above Green — watch it bridge into a 4-Chain!",
+        bullets: [
+          "Drop 1 Yellow onto Col 4 Row 3 (sitting right on top of Green!).",
+          "It does NOT touch the 3 Yellows on Cols 5-6, so it stays suspended!",
+          "When GTR pops Red -> Blue -> Green, that Yellow falls to Row 1 -> 4 CHAIN!",
+        ],
+        frames: [
+          {
+            label: "Drop 1 Yellow on Col 4 Row 3 -> Stays Suspended!",
+            cells: parseBoard(["......", "......", "RBGY..", "RRBGY.", "BBGGYY"]),
+            highlight: [[3, 2]],
+            duration: 1500,
+          },
+          {
+            label: "Red -> Blue -> Green clears -> Col 4 Yellow drops to Row 1!",
+            cells: parseBoard(["......", "......", "......", "....Y.", "...YYY"]),
+            flash: [[3, 0], [4, 0], [5, 0], [4, 1]],
+            duration: 1400,
+          },
+        ],
+      },
+      {
+        heading: "Keep Extending the Back End (4-ch -> 5-ch)!",
+        caption: "Stack another key color above Yellow for free extra links!",
+        bullets: [
+          "Warning: NEVER touch the 3 waiting Yellows on Cols 5-6 early!",
+          "Toss unrelated colors cleanly onto Col 6 or Col 5 top while waiting.",
+          "Drop your suspended Back-End Key on Col 4 to hit 4+ Chains -> Stage Clear!",
+        ],
+        frames: [
+          {
+            label: "Add another key on top of Yellow -> easy 5-Chain Tail!",
+            cells: parseBoard(["......", "...R..", "RBGY..", "RRBGYR", "BBGGYY"]),
+            highlight: [[3, 2], [3, 3]],
+            duration: 2100,
+          },
+        ],
+      },
+    ],
+  },
+
+  live_stalling: {
+    title: "Stage 7: Midgame Stalls & Side Pokes",
+    slides: [
+      {
+        heading: "Turn Your Right Side Into Midgame Ammo!",
+        caption: "Left (Cols 1-4) = Protected GTR · Right (Cols 5-6) = Poke Zone!",
+        bullets: [
+          "Pair random right-side drops into a fast 2-chain poke!",
           "A quick 2-chain sends ~5 garbage to cancel small pokes or stall your rival!",
+          "Best part: your left-side GTR stays 100% untouched underneath!",
         ],
         frames: [
           {
@@ -354,10 +504,10 @@ export const STAGE_LESSONS = {
       },
       {
         heading: "Watch a Clean Side 2-Chain Stall!",
-        caption: "Fires 5 garbage while leaving your 3-Chain GTR untouched!",
+        caption: "Fires 5 garbage while leaving your 3-Chain GTR intact!",
         bullets: [
           "1. Drop Blue on Col 5 to fire the Blue group on the right!",
-          "2. Top Yellow falls down to pop the Yellows -> 2-Chain (5 garbage)!",
+          "2. Top Yellow falls down to pop the Yellows -> 2-Chain (+5 garbage)!",
           "3. NEVER let a spare top puyo match your Col 4 GTR tail color!",
         ],
         frames: [
@@ -402,7 +552,7 @@ export const STAGE_LESSONS = {
   },
 
   live_counter_vs_accept: {
-    title: "Stage 6: Counter vs Eat Garbage (Sousai vs Uke)",
+    title: "Stage 8: Counter vs Eat Garbage (Sousai vs Uke)",
     slides: [
       {
         heading: "Know Your Garbage Sizes!",
@@ -440,7 +590,7 @@ export const STAGE_LESSONS = {
       },
       {
         heading: "Enter Live Battle (Use ⚡ Counter? Anytime!)",
-        caption: "Score 3 Smart Calls or KO your Rival to clear Stage 6!",
+        caption: "Score 3 Smart Calls or KO your Rival to clear Stage 8!",
         bullets: [
           "Play live with real random RNG against the Harasser CPU.",
           "Whenever garbage appears, hit ⚡ Counter? to freeze time & inspect all 4 branches!",
@@ -458,9 +608,6 @@ export const STAGE_LESSONS = {
   },
 };
 
-/**
- * Renders one animated Chalkboard frame onto a 6x7 miniature lesson canvas!
- */
 export function renderLessonFrame(canvas, frame, nowMs, colorblind = false) {
   if (!canvas || !frame) return;
   const ctx = canvas.getContext("2d");
@@ -473,7 +620,6 @@ export function renderLessonFrame(canvas, frame, nowMs, colorblind = false) {
 
   ctx.clearRect(0, 0, W, H);
 
-  // Classic Puyo cobalt checkered board
   for (let r = 0; r < rowsToShow; r++) {
     for (let c = 0; c < COLS; c++) {
       ctx.fillStyle = (r + c) % 2 === 0 ? "#13224a" : "#182b5c";
@@ -481,7 +627,6 @@ export function renderLessonFrame(canvas, frame, nowMs, colorblind = false) {
     }
   }
 
-  // Optional zone highlight overlays!
   if (frame.zoneHighlight === "right") {
     ctx.fillStyle = "rgba(255, 214, 36, 0.18)";
     ctx.fillRect(ox + 3 * S, oy, 3 * S, rowsToShow * S);
@@ -545,7 +690,6 @@ export function renderLessonFrame(canvas, frame, nowMs, colorblind = false) {
     }
   }
 
-  // Column numbers
   ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
   ctx.font = `900 ${Math.round(S * 0.28)}px "Segoe UI Rounded", sans-serif`;
   ctx.textAlign = "center";
