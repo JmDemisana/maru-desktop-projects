@@ -15,9 +15,15 @@ pub const ALL_SKILLS: [&str; 6] = [
     "counter_vs_accept",
 ];
 
+fn default_feel_preset() -> String {
+    "ppt".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Keybinds {
     pub preset: String, // "arrows" | "asd" | "custom"
+    #[serde(default = "default_feel_preset")]
+    pub feel_preset: String, // "ppt" | "champions" | "custom"
     pub move_left: String,
     pub move_right: String,
     pub soft_drop: String,
@@ -39,6 +45,7 @@ impl Default for Keybinds {
     fn default() -> Self {
         Self {
             preset: "arrows".to_string(),
+            feel_preset: "ppt".to_string(),
             move_left: "ArrowLeft".to_string(),
             move_right: "ArrowRight".to_string(),
             soft_drop: "ArrowDown".to_string(),
@@ -48,8 +55,8 @@ impl Default for Keybinds {
             preview_chain: "Tab".to_string(),
             undo_move: "KeyU".to_string(),
             hard_drop_enabled: false, // Authentic Puyo Puyo Tetris default (toggleable with 1 click!)
-            das_ms: 145,
-            arr_ms: 32,
+            das_ms: 133, // PPT ~8 frames at 60Hz (Champions classic is 167ms / 10f)
+            arr_ms: 20,  // PPT ~1.2 frames (Champions classic is 33ms / 2f)
             colorblind_shapes: false,
             show_gtr_overlay: true,
             show_key_badges: true,

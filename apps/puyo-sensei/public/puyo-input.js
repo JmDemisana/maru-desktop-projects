@@ -276,7 +276,10 @@ export class PptPieceController {
     }
 
     const softDropping = this.heldKeys.has(kb.soft_drop);
-    const speed = softDropping ? 15.0 : gravityRowsPerSec;
+    const isClassicChampions = kb.feel_preset === "champions";
+    const softSpeed = isClassicChampions ? 14.0 : 18.5;
+    const lockAccel = isClassicChampions ? 4.0 : 5.2;
+    const speed = softDropping ? softSpeed : gravityRowsPerSec;
     const step = (speed * dtMs) / 1000;
 
     if (!this.isGrounded()) {
@@ -289,8 +292,8 @@ export class PptPieceController {
         this.piece.y = Math.floor(this.piece.y);
       }
     } else {
-      // Lock delay (soft-drop accelerates lock cleanly like PPT!)
-      this.lockTimer += softDropping ? dtMs * 4.5 : dtMs;
+      // Lock delay (soft-drop accelerates lock cleanly per PPT vs Champions feel!)
+      this.lockTimer += softDropping ? dtMs * lockAccel : dtMs;
       if (this.lockTimer >= 520) {
         this.lockNow();
       }

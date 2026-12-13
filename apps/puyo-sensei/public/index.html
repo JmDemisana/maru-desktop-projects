@@ -386,13 +386,21 @@
           </div>
 
           <div class="opt-slider">
-            <div class="opt-slider-head"><strong>Left/Right Delay (DAS)</strong><span id="val-das">145 ms</span></div>
-            <input type="range" id="set-das" min="60" max="260" step="5" value="145" />
-          </div>
-
-          <div class="opt-slider">
-            <div class="opt-slider-head"><strong>Slide Speed (ARR)</strong><span id="val-arr">32 ms</span></div>
-            <input type="range" id="set-arr" min="0" max="80" step="4" value="32" />
+            <div class="opt-slider-head">
+              <strong>Handling Speed Preset</strong>
+              <span id="val-feel-label">PPT (Faster)</span>
+            </div>
+            <div class="preset-row" style="margin:6px 0 8px 0;">
+              <button class="mini-puyo-btn mp-blue xs" id="feel-ppt-btn">PPT (8f / 1f)</button>
+              <button class="mini-puyo-btn mp-white xs" id="feel-champions-btn">Champions / Tsu (10f / 2f)</button>
+            </div>
+            <small style="display:block;color:var(--ink-soft);font-size:11px;font-weight:700;margin-bottom:8px;">
+              PPT speeds up Puyo handling to keep pace with Tetris; Champions/Tsu uses classic standalone timing.
+            </small>
+            <div class="opt-slider-head"><strong>Left/Right Delay (DAS)</strong><span id="val-das">133 ms</span></div>
+            <input type="range" id="set-das" min="60" max="260" step="1" value="133" />
+            <div class="opt-slider-head" style="margin-top:6px;"><strong>Slide Speed (ARR)</strong><span id="val-arr">20 ms</span></div>
+            <input type="range" id="set-arr" min="0" max="80" step="1" value="20" />
           </div>
 
           <div class="opt-row">

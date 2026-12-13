@@ -54,6 +54,11 @@ const KEY_PRESETS = {
   },
 };
 
+const FEEL_PRESETS = {
+  ppt: { feel_preset: "ppt", das_ms: 133, arr_ms: 20, label: "PPT (Faster)" },
+  champions: { feel_preset: "champions", das_ms: 167, arr_ms: 33, label: "Champions / Tsu" },
+};
+
 const KEYBIND_FIELDS = [
   { key: "move_left", label: "Move Left" },
   { key: "move_right", label: "Move Right" },
@@ -253,6 +258,9 @@ const dom = {
   mistakeLabGrid: document.getElementById("mistake-lab-grid"),
   keybindList: document.getElementById("keybind-list"),
   setHardDrop: document.getElementById("set-hard-drop"),
+  valFeelLabel: document.getElementById("val-feel-label"),
+  feelPptBtn: document.getElementById("feel-ppt-btn"),
+  feelChampionsBtn: document.getElementById("feel-champions-btn"),
   setDas: document.getElementById("set-das"),
   valDas: document.getElementById("val-das"),
   setArr: document.getElementById("set-arr"),
@@ -399,8 +407,11 @@ function updateProfileDisplays() {
   dom.titleRankBadge.textContent = `★ ${rank} · ${clearedStages}/${app.liveStages.length} Stages Cleared`;
   dom.stagesRankChip.textContent = `★ ${rank}`;
   dom.titleRematchSub.textContent = openMistakes > 0 ? `${openMistakes} waiting!` : "All clean";
-  dom.titlePresetSub.textContent =
-    kb.preset === "asd" ? "ASD Keys" : kb.preset === "arrows" ? "Arrow Keys" : "Custom Keys";
+  const keyLabel =
+    kb.preset === "asd" ? "ASD Keys" : kb.preset === "arrows" ? "Arrow Keys" : "Custom";
+  const feelShort =
+    kb.feel_preset === "champions" ? "Champions" : kb.feel_preset === "custom" ? "Custom DAS" : "PPT";
+  dom.titlePresetSub.textContent = `${keyLabel} · ${feelShort}`;
 
   dom.lblAutoGhost.textContent = app.autoGhost ? "ON" : "OFF";
   dom.toggleAutoGhost.classList.toggle("active", app.autoGhost);
@@ -566,6 +577,11 @@ function renderControlsModal() {
   const kb = app.profile.keybinds;
 
   dom.setHardDrop.checked = kb.hard_drop_enabled;
+  const feel = kb.feel_preset || "ppt";
+  dom.valFeelLabel.textContent =
+    feel === "champions" ? "Champions / Tsu" : feel === "custom" ? "Custom" : "PPT (Faster)";
+  dom.feelPptBtn.className = `mini-puyo-btn xs ${feel === "ppt" ? "mp-blue" : "mp-white"}`;
+  dom.feelChampionsBtn.className = `mini-puyo-btn xs ${feel === "champions" ? "mp-blue" : "mp-white"}`;
   dom.setDas.value = String(kb.das_ms);
   dom.valDas.textContent = `${kb.das_ms} ms`;
   dom.setArr.value = String(kb.arr_ms);
@@ -1740,14 +1756,30 @@ function wireEvents() {
     app.profile.keybinds.hard_drop_enabled = e.target.checked;
     persistKeybinds();
   });
+  dom.feelPptBtn.addEventListener("click", () => {
+    app.profile.keybinds.feel_preset = FEEL_PRESETS.ppt.feel_preset;
+    app.profile.keybinds.das_ms = FEEL_PRESETS.ppt.das_ms;
+    app.profile.keybinds.arr_ms = FEEL_PRESETS.ppt.arr_ms;
+    persistKeybinds();
+  });
+  dom.feelChampionsBtn.addEventListener("click", () => {
+    app.profile.keybinds.feel_preset = FEEL_PRESETS.champions.feel_preset;
+    app.profile.keybinds.das_ms = FEEL_PRESETS.champions.das_ms;
+    app.profile.keybinds.arr_ms = FEEL_PRESETS.champions.arr_ms;
+    persistKeybinds();
+  });
   dom.setDas.addEventListener("input", (e) => {
     app.profile.keybinds.das_ms = Number(e.target.value);
+    app.profile.keybinds.feel_preset = "custom";
     dom.valDas.textContent = `${app.profile.keybinds.das_ms} ms`;
+    dom.valFeelLabel.textContent = "Custom";
   });
   dom.setDas.addEventListener("change", () => persistKeybinds());
   dom.setArr.addEventListener("input", (e) => {
     app.profile.keybinds.arr_ms = Number(e.target.value);
+    app.profile.keybinds.feel_preset = "custom";
     dom.valArr.textContent = `${app.profile.keybinds.arr_ms} ms`;
+    dom.valFeelLabel.textContent = "Custom";
   });
   dom.setArr.addEventListener("change", () => persistKeybinds());
   dom.setColorblind.addEventListener("change", (e) => {
