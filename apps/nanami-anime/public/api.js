@@ -97,6 +97,14 @@ export function invalidateUserListsDiskCache(userId) {
   try { localStorage.removeItem(`${DISK_CACHE_PREFIX}lists:${userId}`); } catch {}
 }
 
+export function invalidateDetailDiskCache(mediaId) {
+  if (!mediaId) return;
+  try {
+    localStorage.removeItem(`${DISK_CACHE_PREFIX}detail:${mediaId}:auth`);
+    localStorage.removeItem(`${DISK_CACHE_PREFIX}detail:${mediaId}:anon`);
+  } catch {}
+}
+
 function applyKnownDubsToList(items = []) {
   for (const a of items || []) {
     if (a && isKnownDub(a.id)) a.hasEnglishDub = true;
@@ -559,7 +567,7 @@ export async function fetchBrowsePage(spec, page = 1, allowAdult = false, token 
     return disk.data;
   }
   try {
-    const q = `query($page: Int) { Page(page: $page, perPage: 30) { pageInfo { hasNextPage } media(${buildMediaFilterArgs(spec, allowAdult)}) { ${CARD_FIELDS} } } }`;
+    const q = `query($page: Int) { Page(page: $page, perPage: 24) { pageInfo { hasNextPage } media(${buildMediaFilterArgs(spec, allowAdult)}) { ${CARD_FIELDS} } } }`;
     const data = await aniListQuery(q, { page }, token);
     const items = await hydrateDubCast((data.Page?.media || []).map(normalizeAnime).filter(Boolean), token);
     const result = {
@@ -908,13 +916,15 @@ export async function saveAniListEntry(mediaId, { status, progress, score }, tok
   if (score != null) vars.score = score;
   const data = await aniListQuery(q, vars, token);
   detailCache.clear();
+  invalidateDetailDiskCache(mediaId);
   return data.SaveMediaListEntry;
 }
 
-export async function deleteAniListEntry(entryId, token) {
+export async function deleteAniListEntry(entryId, token, mediaId = null) {
   const q = `mutation($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }`;
   const data = await aniListQuery(q, { id: entryId }, token);
   detailCache.clear();
+  if (mediaId) invalidateDetailDiskCache(mediaId);
   return data.DeleteMediaListEntry;
 }
 
@@ -1176,9 +1186,10 @@ export function streamQuality(s) {
 
 export function streamSeeds(s) {
   if (typeof s._seeds === "number") return s._seeds;
-  const m = /(?:👤|seeders|seeds|peers)\s*:?\s*(\d+)|(\d+)\s*(?:seed|👤|peers)/i.exec(s.title || "");
+  const m = /(?:👤|seeders|seeds|peers)\s*:?\s*([\d,]+)|([\d,]+)\s*(?:seed|👤|peers)/i.exec(s.title || "");
   if (!m) return null;
-  return parseInt(m[1] || m[2], 10);
+  const num = parseInt(String(m[1] || m[2]).replace(/,/g, ""), 10);
+  return Number.isFinite(num) ? num : null;
 }
 
 export function streamIsDub(s) {
@@ -1263,23 +1274,243 @@ function cleanQueryTitle(t) {
   return String(t || "").replace(/[:!?()[\]{}]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+function slugifyTitle(t) {
+  return String(t || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function buildAdultSlugCandidates(anime) {
+  const rawList = [anime?.romaji, anime?.title].filter(Boolean);
+  const out = [];
+  const push = (s) => {
+    const clean = slugifyTitle(s);
+    if (clean.length >= 2 && !out.includes(clean)) out.push(clean);
+  };
+  for (const raw of rawList) {
+    push(raw);
+    const stripped = String(raw)
+      .replace(/\s*[:\-–]\s*(?:the animation|ova|ona|episode\s*\d+).*$/i, "")
+      .replace(/\s*\((?:ova|ona|tv|uncensored|censored|\d{4})\)\s*/gi, " ")
+      .trim();
+    if (stripped !== raw) push(stripped);
+    const noSubtitle = String(raw).split(/[:\-–]/)[0]?.trim();
+    if (noSubtitle && noSubtitle.length >= 3) push(noSubtitle);
+  }
+  return out.slice(0, 5);
+}
+
+async function resolveHstreamFallback(anime, epNum) {
+  const slugs = buildAdultSlugCandidates(anime);
+  if (!slugs.length) return [];
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    Referer: "https://hstream.moe/",
+  };
+
+  for (const slug of slugs) {
+    const pageUrl = `https://hstream.moe/hentai/${slug}-${epNum}`;
+    try {
+      const resp = await proxyFetchRaw(pageUrl, { headers, timeoutMs: 9000 });
+      if (!resp.ok || !resp.body) continue;
+      const html = resp.body;
+      const epId = /id=["']e_id["'][^>]*value=["'](\d+)["']/i.exec(html)?.[1]
+        || /value=["'](\d+)["'][^>]*id=["']e_id["']/i.exec(html)?.[1]
+        || /episode_id["']?\s*[:=]\s*["']?(\d+)/i.exec(html)?.[1];
+      const csrf = /<meta[^>]*name=["']csrf-token["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
+        || /<meta[^>]*content=["']([^"']+)["'][^>]*name=["']csrf-token["']/i.exec(html)?.[1]
+        || "";
+      if (!epId) continue;
+
+      const setCookies = resp.headers?.["set-cookie"] || resp.headers?.["Set-Cookie"] || "";
+      const cookiePairs = String(setCookies)
+        .split(/,(?=\s*[A-Za-z0-9_-]+=)/)
+        .map((c) => c.split(";")[0]?.trim())
+        .filter(Boolean);
+      const xsrf = cookiePairs.find((c) => /^XSRF-TOKEN=/i.test(c))?.split("=")[1] || "";
+
+      const apiHeaders = {
+        ...headers,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        Origin: "https://hstream.moe",
+        Referer: pageUrl,
+      };
+      if (csrf) apiHeaders["X-CSRF-TOKEN"] = csrf;
+      if (xsrf) apiHeaders["X-XSRF-TOKEN"] = decodeURIComponent(xsrf);
+      if (cookiePairs.length) apiHeaders.Cookie = cookiePairs.join("; ");
+
+      const apiResp = await proxyFetchRaw("https://hstream.moe/player/api", {
+        method: "POST",
+        headers: apiHeaders,
+        body: JSON.stringify({ episode_id: String(epId) }),
+        timeoutMs: 9000,
+      });
+      if (!apiResp.ok || !apiResp.body) continue;
+      const data = JSON.parse(apiResp.body);
+      const streamUrlPath = String(data.stream_url || "").replace(/^\/+/, "");
+      const domains = [
+        ...(Array.isArray(data.stream_domains) ? data.stream_domains : []),
+        ...(Array.isArray(data.asia_stream_domains) ? data.asia_stream_domains : []),
+      ]
+        .map((d) => String(d || "").replace(/\/+$/, ""))
+        .filter((d) => d.startsWith("https://"));
+      if (!streamUrlPath || !domains.length) continue;
+
+      const base = `${domains[0]}/${streamUrlPath}`;
+      const engSubAss = `${base}/eng.ass`;
+      const engSubVtt = `${base}/eng.vtt`;
+      const subs = [
+        { lang: "en", url: engSubAss, label: "English (ASS)" },
+        { lang: "en", url: engSubVtt, label: "English (VTT)" },
+      ];
+      const candidates = [];
+      if (data.resolution === "4k" || data.resolution === "2160p") {
+        candidates.push({ url: `${base}/2160/manifest.mpd`, q: "4K", prio: 290 });
+      }
+      candidates.push(
+        { url: `${base}/1080/manifest.mpd`, q: "1080p", prio: 280 },
+        { url: `${base}/720/manifest.mpd`, q: "720p", prio: 260 },
+        { url: `${base}/x264.720p.mp4`, q: "720p", prio: 270 }
+      );
+
+      const streams = [];
+      for (const c of candidates) {
+        try {
+          const probe = await proxyFetchRaw(c.url, {
+            method: "HEAD",
+            headers: { Referer: "https://hstream.moe/" },
+            timeoutMs: 5000,
+          });
+          if (!probe.ok && probe.status !== 405) continue;
+        } catch {
+          continue;
+        }
+        streams.push({
+          name: `Direct ${c.q}`,
+          title: `${anime.title} · Episode ${epNum} (${c.q} Direct)`,
+          url: c.url,
+          subtitles: subs,
+          _seeds: 120,
+          _priority: c.prio,
+        });
+      }
+      if (streams.length) return streams;
+    } catch {}
+  }
+  return [];
+}
+
+async function resolveHentaiMamaFallback(anime, epNum) {
+  const slugs = buildAdultSlugCandidates(anime);
+  if (!slugs.length) return [];
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Referer: "https://hentaimama.io/",
+  };
+
+  for (const slug of slugs) {
+    const epUrl = `https://hentaimama.io/episodes/${slug}-episode-${epNum}/`;
+    try {
+      const resp = await proxyFetchRaw(epUrl, { headers, timeoutMs: 9000 });
+      if (!resp.ok || !resp.body) continue;
+      const html = resp.body;
+      const streams = [];
+      const addMedia = (mediaUrl, label = "Direct 720p") => {
+        if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) return;
+        if (streams.some((s) => s.url === mediaUrl)) return;
+        streams.push({
+          name: label,
+          title: `${anime.title} · Episode ${epNum} (${label})`,
+          url: mediaUrl,
+          _seeds: 90,
+          _priority: 220,
+        });
+      };
+
+      for (const m of html.matchAll(/(https?:\/\/[^"'\\\s<>]+\.(?:mp4|m3u8)(?:\?[^"'\\\s<>]*)?)/gi)) {
+        addMedia(m[1], m[1].includes("1080") ? "Direct 1080p" : "Direct 720p");
+      }
+
+      const ajaxMatch = /action["']?\s*:\s*["']get_player_contents["'][\s\S]{0,160}?a["']?\s*:\s*["']([^"']+)["']/i.exec(html);
+      if (!streams.length && ajaxMatch?.[1]) {
+        const ajaxRes = await proxyFetchRaw("https://hentaimama.io/wp-admin/admin-ajax.php", {
+          method: "POST",
+          headers: {
+            ...headers,
+            "Content-Type": "application/x-www-form-urlencoded",
+            Referer: epUrl,
+          },
+          body: `action=get_player_contents&a=${encodeURIComponent(ajaxMatch[1])}`,
+          timeoutMs: 8000,
+        });
+        if (ajaxRes.ok && ajaxRes.body) {
+          const decoded = ajaxRes.body.replace(/\\\//g, "/");
+          for (const m of decoded.matchAll(/(https?:\/\/[^"'\\\s<>]+\.(?:mp4|m3u8)(?:\?[^"'\\\s<>]*)?)/gi)) {
+            addMedia(m[1], m[1].includes("1080") ? "Direct 1080p" : "Direct 720p");
+          }
+          const iframeSrc = /src=["'](https?:\/\/[^"']+)["']/i.exec(decoded)?.[1];
+          if (!streams.length && iframeSrc) {
+            const ifr = await proxyFetchRaw(iframeSrc, { headers: { ...headers, Referer: epUrl }, timeoutMs: 8000 }).catch(() => null);
+            if (ifr?.ok && ifr.body) {
+              for (const m of ifr.body.matchAll(/(https?:\/\/[^"'\\\s<>]+\.(?:mp4|m3u8)(?:\?[^"'\\\s<>]*)?)/gi)) {
+                addMedia(m[1], m[1].includes("1080") ? "Direct 1080p" : "Direct 720p");
+              }
+            }
+          }
+        }
+      }
+      if (streams.length) return streams;
+    } catch {}
+  }
+  return [];
+}
+
+function titleMatchesAdultResult(torrentTitle, anime, epNum) {
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const hay = ` ${norm(torrentTitle)} `;
+  const candidates = [anime?.romaji, anime?.title].filter(Boolean);
+  let titleOk = false;
+  for (const c of candidates) {
+    const toks = norm(c).split(" ").filter((w) => w.length >= 3 && !["the", "and", "ova", "ona", "animation"].includes(w));
+    if (!toks.length) continue;
+    const hits = toks.filter((w) => hay.includes(` ${w} `)).length;
+    if (hits >= Math.max(1, Math.ceil(toks.length * 0.5))) {
+      titleOk = true;
+      break;
+    }
+  }
+  if (!titleOk) return false;
+  if (anime?.format === "MOVIE" || anime?.format === "MUSIC") return true;
+  const epRe = new RegExp(`(?:^|[^0-9])0*${epNum}(?:$|[^0-9])`);
+  const isBatch = /\b(?:batch|complete|1\s*-\s*\d+|01\s*-\s*\d+|all episodes)\b/i.test(torrentTitle);
+  return epRe.test(torrentTitle) || isBatch;
+}
+
 async function searchNyaaFallback(anime, epNum) {
   const isMovie = anime.format === "MOVIE" || anime.format === "MUSIC";
+  const isAdultAnime = Boolean(anime.isAdult || (anime.genres || []).some((g) => /hentai/i.test(g)));
   const isEcchi = (anime.genres || []).some((g) => /ecchi/i.test(g));
   const titles = [...new Set([anime.romaji, anime.title].map(cleanQueryTitle).filter((s) => s.length >= 2))];
   if (!titles.length) return [];
   const epPad = String(epNum).padStart(2, "0");
   const queries = isMovie
     ? titles.slice(0, 2)
-    : [`${titles[0]} ${epPad}`, `${titles[0]} ${epNum}`, ...(titles[1] ? [`${titles[1]} ${epPad}`] : [])];
-  const hosts = (anime.isAdult || isEcchi)
+    : [`${titles[0]} ${epPad}`, `${titles[0]} ${epNum}`, ...(titles[1] ? [`${titles[1]} ${epPad}`] : []), ...(isAdultAnime ? [titles[0]] : [])];
+  const hosts = (isAdultAnime || isEcchi)
     ? ["https://sukebei.nyaa.si", "https://nyaa.si", "https://nyaa.land"]
     : ["https://nyaa.si", "https://nyaa.land"];
-  const cats = anime.isAdult ? ["1_1"] : anime.format === "MUSIC" ? ["0_0"] : ["1_2", "1_0"];
 
   const out = [];
   for (const host of hosts) {
-    const useCat = host.includes("sukebei") ? "1_1" : cats[0];
+    // CRITICAL: On nyaa.si, 1_1 is AMV! Anime English-translated is 1_2. On sukebei, 1_1 is Art - Anime.
+    const useCat = host.includes("sukebei") ? "1_1" : (anime.format === "MUSIC" ? "0_0" : "1_2");
     for (const q of queries) {
       try {
         const xml = await proxyFetch(`${host}/?page=rss&q=${encodeURIComponent(q)}&c=${useCat}&f=0`, { timeoutMs: 9000 });
@@ -1291,9 +1522,10 @@ async function searchNyaaFallback(anime, epNum) {
           const seeds = parseInt(/<nyaa:seeders>(\d+)<\/nyaa:seeders>/i.exec(block)?.[1] || "0", 10);
           const size = (/<nyaa:size>([^<]+)<\/nyaa:size>/i.exec(block)?.[1] || "").trim();
           if (!hash || seeds <= 0) continue;
-          if (/\b(?:flac|mp3|ost|soundtrack|manga|vol\.?\s*\d|cbz|epub|pdf)\b/i.test(title)) continue;
+          if (/\b(?:flac|mp3|ost|soundtrack|manga|vol\.?\s*\d|cbz|epub|pdf|doujin|cg\s*set|game)\b/i.test(title)) continue;
+          if (isAdultAnime && !titleMatchesAdultResult(title, anime, epNum)) continue;
           out.push({
-            name: "Archive",
+            name: host.includes("sukebei") ? "Adult Archive" : "Archive",
             title: `${title}\n👤 ${seeds} 💾 ${size}`,
             infoHash: hash,
             fileIdx: null,
@@ -1310,6 +1542,7 @@ async function searchNyaaFallback(anime, epNum) {
 
 export async function findAnimeSources(anime, mapping, epNum, preferDub = false, preferredQuality = "1080p") {
   const isMovie = anime.format === "MOVIE";
+  const isAdultAnime = Boolean(anime.isAdult || (anime.genres || []).some((g) => /hentai/i.test(g)));
   const isEcchi = (anime.genres || []).some((g) => /ecchi/i.test(g));
   const isMusic = anime.format === "MUSIC";
   const epMeta = (mapping.episodes || []).find((e) => e.number === epNum);
@@ -1334,6 +1567,13 @@ export async function findAnimeSources(anime, mapping, epNum, preferDub = false,
     }
   }
 
+  const adultDirectPromise = isAdultAnime
+    ? Promise.all([
+        resolveHstreamFallback(anime, epNum).catch(() => []),
+        resolveHentaiMamaFallback(anime, epNum).catch(() => []),
+      ]).then((res) => res.flat())
+    : Promise.resolve([]);
+
   const fetched = await Promise.all(
     lookups.map(async (lk) => {
       try {
@@ -1345,17 +1585,20 @@ export async function findAnimeSources(anime, mapping, epNum, preferDub = false,
     })
   );
 
-  let all = fetched
-    .flat()
-    .filter((s) => streamMagnet(s) || (s.url && s.url.startsWith("https://")))
-    .filter((s) => {
-      if (isMovie) return true;
-      const fileLine = s.behaviorHints?.filename || String(s.title || "").split("\n")[0] || "";
-      return !isMismatchedSeasonFile(fileLine, expectedSeason, expectedAbsolute);
-    });
+  let all = [
+    ...(await adultDirectPromise),
+    ...fetched
+      .flat()
+      .filter((s) => streamMagnet(s) || (s.url && s.url.startsWith("https://")))
+      .filter((s) => {
+        if (isMovie) return true;
+        const fileLine = s.behaviorHints?.filename || String(s.title || "").split("\n")[0] || "";
+        return !isMismatchedSeasonFile(fileLine, expectedSeason, expectedAbsolute);
+      }),
+  ];
 
   const needsFallback = !all.length || all.every((s) => !s.url && (streamSeeds(s) ?? 0) === 0);
-  if (needsFallback || !lookups.length || isEcchi || isMusic) {
+  if (needsFallback || !lookups.length || isAdultAnime || isEcchi || isMusic) {
     const nyaa = await searchNyaaFallback(anime, epNum);
     all = [...all, ...nyaa];
   }
@@ -1439,4 +1682,161 @@ export async function runAnimeDiagnostics(onStep) {
   }
   onStep?.(checks.length, checks.length, "All checks finished");
   return results;
+}
+
+// ============================================================================
+// Dub Release Schedule (RockinChaos/AniSchedule, 20m TTL) + Remote Notice
+// ============================================================================
+const DUB_FEED_URL = "https://raw.githubusercontent.com/RockinChaos/AniSchedule/master/raw/dub-episode-feed.json";
+const DUB_SCHED_URL = "https://raw.githubusercontent.com/RockinChaos/AniSchedule/master/raw/dub-schedule.json";
+let dubScheduleMem = null;
+let dubScheduleInFlight = null;
+
+function normDubTitle(t) {
+  return String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function parseEpochSec(val) {
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return val > 1e12 ? Math.floor(val / 1000) : Math.floor(val);
+  }
+  if (typeof val === "string" && val.trim()) {
+    const n = Number(val);
+    if (Number.isFinite(n) && n > 1e8) return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+    const ms = Date.parse(val);
+    if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+  }
+  return null;
+}
+
+export async function fetchDubSchedule(force = false) {
+  const TTL = 20 * 60 * 1000;
+  if (!force && dubScheduleMem && Date.now() - dubScheduleMem.ts < TTL) return dubScheduleMem.data;
+  const disk = !force ? readDiskCache("dub_schedule_v1") : null;
+  if (disk?.data && Date.now() - disk.ts < TTL) {
+    dubScheduleMem = { ts: disk.ts, data: disk.data };
+    return disk.data;
+  }
+  if (dubScheduleInFlight) return dubScheduleInFlight;
+
+  dubScheduleInFlight = (async () => {
+    const [feed, sched] = await Promise.all([
+      proxyJson(DUB_FEED_URL, { timeoutMs: 8000 }).catch(() => null),
+      proxyJson(DUB_SCHED_URL, { timeoutMs: 8000 }).catch(() => null),
+    ]);
+    const rawItems = [
+      ...(Array.isArray(feed) ? feed : (feed?.episodes || feed?.data || [])),
+      ...(Array.isArray(sched) ? sched : (sched?.schedule || sched?.data || [])),
+    ].filter(Boolean);
+
+    const parsed = [];
+    for (const row of rawItems) {
+      const anilistId = Number(row.anilistId || row.anilist_id || row.media?.id || row.id || 0) || null;
+      const malId = Number(row.malId || row.mal_id || row.idMal || row.media?.idMal || 0) || null;
+      const ep = Number(row.episode || row.episodeNumber || row.ep || 0) || null;
+      const airingAt = parseEpochSec(row.airingAt || row.airDate || row.episodeDate || row.date || row.timestamp || row.time);
+      const titles = [row.title, row.englishTitle, row.romajiTitle, row.name, row.media?.title?.english, row.media?.title?.romaji]
+        .filter((s) => typeof s === "string" && s.trim().length >= 2);
+      if (!anilistId && !malId && !titles.length) continue;
+      parsed.push({ anilistId, malId, ep, airingAt, normTitles: titles.map(normDubTitle) });
+    }
+    const now = Date.now();
+    dubScheduleMem = { ts: now, data: parsed };
+    if (parsed.length) writeDiskCache("dub_schedule_v1", parsed);
+    return parsed;
+  })().finally(() => { dubScheduleInFlight = null; });
+
+  return dubScheduleInFlight;
+}
+
+export function getDubScheduleInfo(anime, scheduleEntries = null) {
+  const list = scheduleEntries || dubScheduleMem?.data || [];
+  if (!anime || !list.length) return null;
+  const alId = Number(anime.id || 0);
+  const malId = Number(anime.idMal || 0);
+  const targetTitles = [anime.title, anime.romaji].filter(Boolean).map(normDubTitle);
+
+  const matches = list.filter((row) => {
+    if (alId && row.anilistId && row.anilistId === alId) return true;
+    if (malId && row.malId && row.malId === malId) return true;
+    if (targetTitles.length && row.normTitles?.length) {
+      return row.normTitles.some((nt) => targetTitles.includes(nt));
+    }
+    return false;
+  });
+  if (!matches.length) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  let nextDubEpisode = null;
+  let nextDubAiringAt = null;
+  let latestDubbedEpisode = 0;
+
+  for (const m of matches) {
+    if (m.airingAt && m.airingAt > nowSec) {
+      if (nextDubAiringAt == null || m.airingAt < nextDubAiringAt) {
+        nextDubAiringAt = m.airingAt;
+        nextDubEpisode = m.ep || null;
+      }
+    } else if (m.ep && m.ep > latestDubbedEpisode) {
+      latestDubbedEpisode = m.ep;
+    }
+  }
+  if (!latestDubbedEpisode && nextDubEpisode && nextDubEpisode > 1) {
+    latestDubbedEpisode = nextDubEpisode - 1;
+  }
+  return {
+    hasSchedule: true,
+    nextDubEpisode,
+    nextDubAiringAt,
+    latestDubbedEpisode: latestDubbedEpisode || null,
+  };
+}
+
+export function compareSemver(a, b) {
+  const parse = (v) => {
+    const clean = String(v || "0.0.0").trim().replace(/^v/i, "").split("+")[0];
+    const [core, pre] = clean.split("-", 2);
+    const [maj = 0, min = 0, pat = 0] = core.split(".").map((n) => parseInt(n, 10) || 0);
+    const preNum = pre ? (parseInt((pre.match(/(\d+)$/) || [])[1] || "0", 10) || 0) : 0;
+    return [maj, min, pat, pre ? 0 : 1, preNum];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < pa.length; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+export async function fetchRemoteNotice(appId, currentVersion) {
+  const urls = [
+    "https://maruchan.pages.dev/apps/remote-notice.json",
+    "https://raw.githubusercontent.com/JmDemisana/Maru-Cloudflare/main/public/apps/remote-notice.json",
+  ];
+  let doc = null;
+  for (const url of urls) {
+    try {
+      const res = await proxyFetchRaw(`${url}?t=${Math.floor(Date.now() / 60000)}`, { timeoutMs: 7000 });
+      if (!res.ok || !res.body) continue;
+      const parsed = JSON.parse(res.body);
+      if (parsed && typeof parsed === "object") { doc = parsed; break; }
+    } catch {}
+  }
+  if (!doc) return null;
+  const list = Array.isArray(doc.notices) ? doc.notices : (doc.id ? [doc] : []);
+  const nowMs = Date.now();
+  const matching = list.filter((n) => {
+    if (!n || !n.id || n.active === false) return false;
+    const apps = Array.isArray(n.apps) ? n.apps : (n.app ? [n.app] : ["all"]);
+    if (!apps.includes("all") && !apps.includes(appId)) return false;
+    if (n.startsAt && Date.parse(n.startsAt) > nowMs) return false;
+    if (n.expiresAt && Date.parse(n.expiresAt) < nowMs) return false;
+    if (n.minVersion && compareSemver(currentVersion, n.minVersion) < 0) return false;
+    if (n.maxVersion && compareSemver(currentVersion, n.maxVersion) > 0) return false;
+    return true;
+  });
+  if (!matching.length) return null;
+  const rank = { force_update: 3, soft_update: 2, announcement: 1 };
+  matching.sort((a, b) => (rank[b.type] || 0) - (rank[a.type] || 0));
+  return matching[0];
 }

@@ -1,16 +1,18 @@
 use nanami_media::http::{proxy_fetch, HttpProxyRequest, HttpProxyResponse};
 use nanami_media::mpv::{
-    adjust_system_volume, MpvRect, MpvStateSnapshot, NativeMpvPlayer, SharedInstanceGuard,
+    adjust_system_volume, register_main_thread, MpvRect, MpvStateSnapshot, NativeMpvPlayer,
+    SharedInstanceGuard,
 };
 use nanami_media::oauth::{
     cancel_active_oauth, finish_oauth_window, open_oauth_popup, start_loopback_callback,
     OAuthCallbackResult,
 };
+use nanami_media::smtc;
 use nanami_media::state::AppJsonStore;
 use nanami_media::torrent::{ActiveStreamInfo, ActiveStreamStats, DownloadItem, TorrentEngine};
 use nanami_media::updater::{
-    check_for_update, download_verified_installer, launch_installer_and_exit, AppUpdaterConfig,
-    UpdateCheckResult,
+    check_for_rotator_update, check_for_update, download_verified_installer,
+    launch_installer_and_exit, AppUpdaterConfig, UpdateCheckResult,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -54,6 +56,42 @@ fn mpv_set_rect(app: AppHandle, state: State<'_, AppRuntime>, rect: MpvRect) -> 
 }
 
 #[tauri::command]
+fn mpv_set_fullscreen_flag(state: State<'_, AppRuntime>, fullscreen: bool) {
+    state.mpv.set_fullscreen_video_flag(fullscreen);
+}
+
+#[tauri::command]
+fn smtc_update_metadata(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+    title: String,
+    subtitle: String,
+    artwork_url: Option<String>,
+    has_next: bool,
+    has_prev: bool,
+) {
+    smtc::update_metadata(
+        &app,
+        state.mpv.clone(),
+        title,
+        subtitle,
+        artwork_url,
+        has_next,
+        has_prev,
+    );
+}
+
+#[tauri::command]
+fn smtc_update_playback(app: AppHandle, state: State<'_, AppRuntime>, status: String) {
+    smtc::update_playback_status(&app, state.mpv.clone(), &status);
+}
+
+#[tauri::command]
+fn smtc_clear(app: AppHandle) {
+    smtc::clear(&app);
+}
+
+#[tauri::command]
 async fn mpv_set_pip(
     app: AppHandle,
     window: WebviewWindow,
@@ -62,6 +100,9 @@ async fn mpv_set_pip(
     title: Option<String>,
 ) -> Result<bool, String> {
     if enabled {
+        state
+            .mpv
+            .remember_pre_pip_fullscreen(window.is_fullscreen().unwrap_or(false));
         if let Some(hud) = app.get_webview_window("fs-hud") {
             state.mpv.position_fs_hud(&app, &window, &hud, false);
         }
@@ -75,7 +116,7 @@ async fn mpv_set_pip(
         }
         let _ = window.set_skip_taskbar(false);
         let _ = window.show();
-        let _ = window.set_fullscreen(true);
+        let _ = window.set_fullscreen(state.mpv.pre_pip_fullscreen());
         let _ = window.set_focus();
         state.mpv.set_pip(&app, false, None)
     }
@@ -181,8 +222,10 @@ fn mpv_cancel_clip(state: State<'_, AppRuntime>) {
 fn open_file_location(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        let clean = path.replace('"', "");
         std::process::Command::new("explorer.exe")
-            .arg(format!("/select,{path}"))
+            .raw_arg(format!("/select,\"{clean}\""))
             .spawn()
             .map_err(|e| format!("Could not open folder: {e}"))?;
         Ok(())
@@ -190,6 +233,24 @@ fn open_file_location(path: String) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = path;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn vault_open_folder(state: State<'_, AppRuntime>) -> Result<(), String> {
+    let dir = state.torrent.vault_dir_path();
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Could not open downloads folder: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dir;
         Ok(())
     }
 }
@@ -338,6 +399,43 @@ async fn vault_start_download(
 }
 
 #[tauri::command]
+async fn vault_pause_download(
+    state: State<'_, AppRuntime>,
+    key: String,
+) -> Result<bool, String> {
+    state.torrent.pause_download(&key).await
+}
+
+#[tauri::command]
+async fn vault_resume_download(
+    state: State<'_, AppRuntime>,
+    key: String,
+) -> Result<bool, String> {
+    state.torrent.resume_download(&key).await
+}
+
+#[tauri::command]
+async fn vault_resume_all_downloads(state: State<'_, AppRuntime>) -> Result<usize, String> {
+    state.torrent.resume_all_downloads().await
+}
+
+#[tauri::command]
+async fn vault_cancel_download(
+    state: State<'_, AppRuntime>,
+    key: String,
+) -> Result<bool, String> {
+    state.torrent.cancel_download(&key).await
+}
+
+#[tauri::command]
+async fn vault_promote_stream_download(
+    state: State<'_, AppRuntime>,
+    item: DownloadItem,
+) -> Result<DownloadItem, String> {
+    state.torrent.promote_active_stream_to_download(item).await
+}
+
+#[tauri::command]
 async fn vault_delete_download(
     state: State<'_, AppRuntime>,
     key: String,
@@ -438,6 +536,8 @@ async fn app_exit(app: AppHandle, state: State<'_, AppRuntime>) -> Result<(), St
     if let Some(hud) = app.get_webview_window("pip-hud") {
         let _ = hud.destroy();
     }
+    smtc::clear(&app);
+    state.mpv.shutdown_poller();
     let _ = state.mpv.stop(&app);
     let _ = state.torrent.stop_stream().await;
     app.exit(0);
@@ -446,7 +546,9 @@ async fn app_exit(app: AppHandle, state: State<'_, AppRuntime>) -> Result<(), St
 
 #[tauri::command]
 fn get_app_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
+    option_env!("NANAMI_BUILD_VERSION")
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+        .to_string()
 }
 
 #[tauri::command]
@@ -455,18 +557,34 @@ async fn check_app_update(state: State<'_, AppRuntime>) -> Result<UpdateCheckRes
 }
 
 #[tauri::command]
+async fn check_rotator_update(state: State<'_, AppRuntime>) -> Result<UpdateCheckResult, String> {
+    check_for_rotator_update(&state.updater).await
+}
+
+#[tauri::command]
 async fn install_app_update(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     expected_sha256: String,
+    download_url: Option<String>,
+    asset_name: Option<String>,
 ) -> Result<(), String> {
-    let installer = download_verified_installer(&state.updater, &expected_sha256).await?;
+    let installer = download_verified_installer(
+        &state.updater,
+        &expected_sha256,
+        download_url.as_deref(),
+        asset_name.as_deref(),
+        Some(&app),
+    )
+    .await?;
     if let Some(hud) = app.get_webview_window("fs-hud") {
         let _ = hud.destroy();
     }
     if let Some(hud) = app.get_webview_window("pip-hud") {
         let _ = hud.destroy();
     }
+    smtc::clear(&app);
+    state.mpv.shutdown_poller();
     let _ = state.mpv.stop(&app);
     let _ = state.torrent.stop_stream().await;
     launch_installer_and_exit(&installer)?;
@@ -482,6 +600,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            register_main_thread();
             let config_dir = app
                 .path()
                 .app_config_dir()
@@ -491,15 +610,22 @@ pub fn run() {
                 .app_local_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("nanami-movies-data"));
 
+            let torrent = Arc::new(TorrentEngine::new(data_dir));
+            torrent.attach_app(app.handle().clone());
+
             let runtime = AppRuntime {
                 mpv: Arc::new(NativeMpvPlayer::new()),
-                torrent: Arc::new(TorrentEngine::new(data_dir)),
+                torrent,
                 store: Arc::new(AppJsonStore::load(config_dir)),
                 updater: AppUpdaterConfig {
                     app_name: "NanamiMovies".into(),
-                    current_version: env!("CARGO_PKG_VERSION").into(),
+                    current_version: option_env!("NANAMI_BUILD_VERSION")
+                        .unwrap_or(env!("CARGO_PKG_VERSION"))
+                        .into(),
                     latest_tag: "nanami-movies-desktop-latest".into(),
                     exe_asset_name: "NanamiMovies-latest-x64-setup.exe".into(),
+                    rotator_tag: "nanami-movies-desktop-rotator".into(),
+                    rotator_exe_asset_name: "NanamiMovies-rotator-x64-setup.exe".into(),
                     repo: "JmDemisana/maru-tauri-projects".into(),
                 },
             };
@@ -539,7 +665,9 @@ pub fn run() {
                     if let Some(hud) = app.get_webview_window("pip-hud") {
                         let _ = hud.destroy();
                     }
+                    smtc::clear_on_main_thread();
                     if let Some(rt) = app.try_state::<AppRuntime>() {
+                        rt.mpv.shutdown_poller();
                         let _ = rt.mpv.stop(&app);
                         let torrent = rt.torrent.clone();
                         tauri::async_runtime::spawn(async move {
@@ -555,6 +683,10 @@ pub fn run() {
             mpv_load,
             mpv_stop,
             mpv_set_rect,
+            mpv_set_fullscreen_flag,
+            smtc_update_metadata,
+            smtc_update_playback,
+            smtc_clear,
             mpv_set_pip,
             system_volume_step,
             mpv_set_pause,
@@ -573,6 +705,7 @@ pub fn run() {
             mpv_export_clip,
             mpv_cancel_clip,
             open_file_location,
+            vault_open_folder,
             fs_hud_set_visible,
             pip_hud_set_visible,
             pip_start_drag,
@@ -584,6 +717,11 @@ pub fn run() {
             vault_list_downloads,
             vault_get_completed,
             vault_start_download,
+            vault_pause_download,
+            vault_resume_download,
+            vault_resume_all_downloads,
+            vault_cancel_download,
+            vault_promote_stream_download,
             vault_delete_download,
             vault_delete_series_downloads,
             store_get_all,
@@ -597,6 +735,7 @@ pub fn run() {
             app_exit,
             get_app_version,
             check_app_update,
+            check_rotator_update,
             install_app_update,
         ])
         .run(tauri::generate_context!())

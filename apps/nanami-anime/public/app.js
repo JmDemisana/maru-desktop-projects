@@ -43,7 +43,23 @@ import {
   recordKnownDub,
   setDubUpdateHandlers,
   invalidateUserListsDiskCache,
+  invalidateDetailDiskCache,
+  fetchDubSchedule,
+  getDubScheduleInfo,
+  fetchRemoteNotice,
 } from "./api.js";
+
+const APP_WHATS_NEW = {
+  version: "1.1.0",
+  headline: "Desktop Parity & Media Engine Overhaul",
+  notes: [
+    "Added native Windows media controls (SMTC) so earbuds, headsets, and media keys always play, pause, and skip tracks.",
+    "Upgraded downloads with a real Pause/Resume/Cancel queue, automatic resume when your internet reconnects, and live progress without screen flicker.",
+    "Added slow-buffering detection with a clean below-controls Download Instead option that upgrades your active stream into an offline file.",
+    "Added dual Sub and Dub release countdowns, undubbed episode prompts, and improved adult anime direct streaming fallbacks.",
+    "Polished theater scrubbing, persistent progress bar, +85s skip controls, 0.5x speed, and smooth 60/144Hz scrolling.",
+  ],
+};
 
 const invoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 const listen = (ev, cb) => window.__TAURI__.event.listen(ev, cb);
@@ -138,6 +154,7 @@ const state = {
   settings: {
     preferredQuality: "1080p",
     preferDub: false,
+    autoFallbackSub: false,
     defaultSpeed: 1.0,
     reportProgress: true,
     rememberPosition: true,
@@ -153,6 +170,9 @@ const state = {
     doNotTrackNsfw: false,
   },
   downloads: [],
+  dubSchedule: [],
+  lastSeenVersion: null,
+  dismissedNotices: [],
   appVersion: "1.0.0",
 
   player: {
@@ -162,6 +182,7 @@ const state = {
     drawerOpen: true,
     drawerOverviewExpanded: false,
     showRemaining: false,
+    scrubbing: false,
     anime: null,
     mapping: null,
     episode: null,
@@ -172,16 +193,29 @@ const state = {
     attemptedIndices: new Set(),
     torrentId: null,
     segments: [],
+    segmentsRenderedForDur: 0,
+    lastActiveSegKey: null,
     extSubs: [],
     activeExtSubUrl: null,
     nextCountdown: null,
     nextTimer: null,
+    upNextDismissed: false,
     advisoryTimer: null,
     fsHideTimer: null,
     loadingText: "",
     loadingSub: "",
     prebufferPct: 0,
     errorText: null,
+    loadStartedAt: 0,
+    stallStartedAt: 0,
+    stallTimestamps: [],
+    lastStreamStats: null,
+    slowBufferActive: false,
+    slowBufferDismissed: false,
+    promotedDownloadKey: null,
+    tempSubMode: false,
+    lastContextKey: "",
+    lastSmtcStatus: "",
     mpv: {
       ready: false, position: 0, duration: 0, buffered: 0, paused: false,
       buffering: false, eof: false, volume: 100, muted: false, speed: 1.0,
@@ -351,20 +385,52 @@ function isAnimeCompleted(animeId) {
   return entry?.status === "COMPLETED";
 }
 
-async function refreshDownloads() {
-  try {
-    state.downloads = await invoke("vault_list_downloads");
-    const active = state.downloads.filter((d) => d.state === "DOWNLOADING" || d.state === "QUEUED").length;
-    const badge = $("rail-dl-badge");
+let dlUiDebounceTimer = null;
+function applyDownloadsSnapshot(list, immediate = false) {
+  if (!Array.isArray(list)) return;
+  state.downloads = list;
+  const active = list.filter((d) => ["DOWNLOADING", "QUEUED", "WAITING_FOR_NETWORK"].includes(d.state)).length;
+  const badge = $("rail-dl-badge");
+  if (badge) {
     if (active > 0) {
       badge.textContent = String(active);
       badge.classList.remove("hidden");
     } else {
       badge.classList.add("hidden");
     }
+  }
+  const updateVisibleViews = () => {
+    dlUiDebounceTimer = null;
     if (state.tab === "list" && state.listSubTab === "__downloads__" && state.detailStack.length === 0) {
-      renderCurrentView();
+      const host = $("downloads-tab-host");
+      if (host) {
+        const sc = $("view-container");
+        const prevTop = sc ? sc.scrollTop : 0;
+        renderDownloads(host);
+        if (sc) sc.scrollTop = prevTop;
+      }
     }
+    const topDetail = state.detailStack[state.detailStack.length - 1];
+    if (topDetail?.type === "anime" && typeof topDetail._syncDownloadRows === "function") {
+      topDetail._syncDownloadRows();
+    }
+    if (state.player.active) {
+      updateSlowBufferUI();
+      if (state.player.fullscreen && state.player.fsHudVisible) emitFsHudState();
+    }
+  };
+  if (immediate) {
+    if (dlUiDebounceTimer) clearTimeout(dlUiDebounceTimer);
+    updateVisibleViews();
+  } else if (!dlUiDebounceTimer) {
+    dlUiDebounceTimer = setTimeout(updateVisibleViews, 260);
+  }
+}
+
+async function refreshDownloads(immediate = false) {
+  try {
+    const list = await invoke("vault_list_downloads");
+    applyDownloadsSnapshot(list, immediate);
   } catch {}
 }
 
@@ -726,7 +792,9 @@ async function renderHome(container, forceRefresh = false) {
       });
       heroSec.querySelector("#hero-play-btn").addEventListener("click", (e) => {
         e.stopPropagation();
-        openAnimeDetail(h);
+        const entry = getAnimeListEntry(h.id);
+        const epNum = Math.max(1, (entry?.progress || 0) + 1);
+        startAnimePlayback(h, epNum);
       });
       heroSec.querySelector("#hero-prev")?.addEventListener("click", (e) => { e.stopPropagation(); state.heroIndex--; renderSlide(); });
       heroSec.querySelector("#hero-next")?.addEventListener("click", (e) => { e.stopPropagation(); state.heroIndex++; renderSlide(); });
@@ -949,6 +1017,15 @@ async function renderDetail(container, entry) {
   }
   const mapping = entry.mapping || await fetchAnimeMappingAndEpisodes(anime).catch(() => cachedVault?.mapping || { episodes: [] });
   entry.mapping = mapping;
+  if (!state.dubSchedule.length) {
+    fetchDubSchedule().then((sched) => {
+      state.dubSchedule = sched || [];
+      if (state.detailStack[state.detailStack.length - 1] === entry) {
+        renderDetail(container, entry);
+      }
+    }).catch(() => {});
+  }
+  const dubInfo = getDubScheduleInfo(anime, state.dubSchedule);
   if (state.detailStack[state.detailStack.length - 1] !== entry) return;
 
   if (anime?.id && mapping?.episodes?.length) {
@@ -993,6 +1070,25 @@ async function renderDetail(container, entry) {
   const badgeCls = advisory.badge === "18+" ? "mature" : advisory.badge === "16+" ? "teen16" : "";
   const allCharacters = anime.characters || [];
   const shownCharacters = entry.showAllCast ? allCharacters : allCharacters.slice(0, 6);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const hasSubCountdown = Boolean(anime.nextAiring?.airingAt && anime.nextAiring.airingAt > nowSec);
+  const hasDubCountdown = Boolean(dubInfo?.nextDubAiringAt && dubInfo.nextDubAiringAt > nowSec);
+  const countdownStripHtml = (hasSubCountdown || hasDubCountdown) ? `
+    <div class="countdown-strip">
+      ${hasSubCountdown ? `
+        <div class="countdown-pill">
+          <span class="countdown-tag">SUB</span>
+          <span>Ep ${anime.nextAiring.episode} in ${fmtCountdown(anime.nextAiring.airingAt)}</span>
+        </div>
+      ` : ""}
+      ${hasDubCountdown ? `
+        <div class="countdown-pill dub">
+          <span class="countdown-tag">DUB</span>
+          <span>${dubInfo.nextDubEpisode ? `Ep ${dubInfo.nextDubEpisode}` : "Next Dub"} in ${fmtCountdown(dubInfo.nextDubAiringAt)}</span>
+        </div>
+      ` : ""}
+    </div>
+  ` : "";
 
   container.classList.add("detail-locked");
   const ambientArt = anime.banner || anime.poster || "";
@@ -1046,6 +1142,7 @@ async function renderDetail(container, entry) {
                 <button class="audio-split-btn ${state.settings.preferDub ? "active" : ""}" id="det-dub-btn">English Dub</button>
               </div>
             ` : ""}
+            ${countdownStripHtml}
 
             ${relatedSeasons.length ? `
               <div class="related-seasons-bar">
@@ -1095,10 +1192,12 @@ async function renderDetail(container, entry) {
   detSubBtn?.addEventListener("click", () => {
     state.settings.preferDub = false; saveStore("settings", state.settings);
     detSubBtn.classList.add("active"); detDubBtn?.classList.remove("active");
+    drawRightBody();
   });
   detDubBtn?.addEventListener("click", () => {
     state.settings.preferDub = true; saveStore("settings", state.settings);
     detDubBtn.classList.add("active"); detSubBtn?.classList.remove("active");
+    drawRightBody();
   });
   container.querySelectorAll("[data-rel-idx]").forEach((b) => b.addEventListener("click", () => {
     const r = relatedSeasons[parseInt(b.dataset.relIdx, 10)];
@@ -1189,16 +1288,17 @@ async function renderDetail(container, entry) {
   });
   const getUnwatchedDownloadable = () => getAllUnwatched().filter((ep) => {
     const k = `al${anime.id}_e${ep.number}`;
-    const hasDl = state.downloads.some((d) => d.key === k && (d.state === "COMPLETE" || d.state === "DOWNLOADING" || d.state === "QUEUED"));
+    const hasDl = state.downloads.some((d) => d.key === k && ["COMPLETE", "DOWNLOADING", "QUEUED", "PAUSED", "WAITING_FOR_NETWORK"].includes(d.state));
     return !hasDl;
   });
   const getActiveUnwatchedCount = () => getAllUnwatched().filter((ep) => {
     const k = `al${anime.id}_e${ep.number}`;
-    return state.downloads.some((d) => d.key === k && (d.state === "DOWNLOADING" || d.state === "QUEUED"));
+    return state.downloads.some((d) => d.key === k && ["DOWNLOADING", "QUEUED", "WAITING_FOR_NETWORK"].includes(d.state));
   }).length;
 
   const dlUnwBtn = container.querySelector("#det-dl-unwatched");
-  if (dlUnwBtn) {
+  const syncBulkDlButton = () => {
+    if (!dlUnwBtn) return;
     const allUnw = getAllUnwatched();
     if (!allUnw.length) {
       dlUnwBtn.classList.add("hidden");
@@ -1217,18 +1317,27 @@ async function renderDetail(container, entry) {
       } else {
         dlUnwBtn.innerHTML = `${svgIcon("download", 18, "dl-ic")}<span>Download Unwatched (${avail.length})</span><span style="color:var(--muted);display:inline-flex">${svgIcon("arrowDropDown", 18)}</span>`;
       }
-      dlUnwBtn.addEventListener("click", () => {
-        const fresh = getUnwatchedDownloadable();
-        if (!fresh.length) { toast("All unwatched episodes are already downloaded."); return; }
-        openAnimeDownloadDialog(fresh, async (count) => {
-          const pick = fresh.slice(0, count);
-          toast(`Queueing ${pick.length} episode(s)…`);
-          for (const ep of pick) await queueAnimeDownload(anime, mapping, ep, true);
-          await refreshDownloads();
-          renderDetail(container, entry);
-        });
-      });
     }
+  };
+  if (dlUnwBtn) {
+    syncBulkDlButton();
+    dlUnwBtn.addEventListener("click", () => {
+      const fresh = getUnwatchedDownloadable();
+      if (!fresh.length) { toast("All unwatched episodes are already downloaded or queued."); return; }
+      const undubbedCount = (state.settings.preferDub && dubInfo?.latestDubbedEpisode)
+        ? fresh.filter((ep) => ep.number > dubInfo.latestDubbedEpisode).length
+        : 0;
+      openAnimeDownloadDialog(fresh, async (count, skipUndubbed) => {
+        const pool = (skipUndubbed && dubInfo?.latestDubbedEpisode)
+          ? fresh.filter((ep) => ep.number <= dubInfo.latestDubbedEpisode)
+          : fresh;
+        const pick = pool.slice(0, count);
+        if (!pick.length) { toast("No dubbed episodes available to download yet."); return; }
+        toast(`Queueing ${pick.length} episode(s)…`);
+        for (const ep of pick) await queueAnimeDownload(anime, mapping, ep, true);
+        await refreshDownloads(true);
+      }, undubbedCount);
+    });
   }
   const dlSingleBtn = container.querySelector("#det-dl-single");
   if (dlSingleBtn) {
@@ -1312,17 +1421,13 @@ async function renderDetail(container, entry) {
     const slice = eps.slice(entry.epChunk * CHUNK, (entry.epChunk + 1) * CHUNK);
     const listEl = document.createElement("div");
     listEl.className = "episode-list";
+    const epRowUpdaters = [];
     for (const ep of slice) {
       const prog = state.progress[progressKey(anime.id, ep.number)];
       const watched = !!prog?.completed || ep.number <= watchedUpTo;
       const dlKey = `al${anime.id}_e${ep.number}`;
-      const dl = state.downloads.find((d) => d.key === dlKey);
-      const dlDone = dl?.state === "COMPLETE";
-      const dlPct = dl?.progress?.total > 0 ? Math.min(100, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
-      const dlBtnHtml = dlDone ? `${svgIcon("downloadDone", 14)}<span>Remove</span>`
-        : dl?.state === "DOWNLOADING" || dl?.state === "QUEUED" ? `${svgIcon("close", 14)}<span>Cancel</span>`
-          : dl?.state === "FAILED" ? `${svgIcon("refresh", 14)}<span>Retry</span>`
-            : `${svgIcon("download", 14)}<span>Download</span>`;
+      const isUndubbed = Boolean(state.settings.preferDub && dubInfo?.latestDubbedEpisode && ep.number > dubInfo.latestDubbedEpisode);
+      const isNextDubEp = Boolean(isUndubbed && dubInfo?.nextDubEpisode === ep.number && dubInfo?.nextDubAiringAt > Math.floor(Date.now() / 1000));
 
       const row = document.createElement("div");
       row.className = "episode-row";
@@ -1334,17 +1439,52 @@ async function renderDetail(container, entry) {
             ${watched ? `<div class="ep-watched-dim"></div><div class="ep-watched-tl">${svgIcon("checkCircle", 18)}</div>` : ""}
             ${ep.runtime ? `<span class="ep-dur-tag">${ep.runtime}m</span>` : ""}
           </div>
-          <button class="ep-dl-pill ${dlDone ? "done" : ""}">${dlBtnHtml}</button>
+          <button class="ep-dl-pill" data-dl-btn="1"></button>
         </div>
         <div class="ep-info-col">
-          <div class="ep-kicker">S${mapping.seasonNumber || 1} E${ep.number}</div>
+          <div class="ep-badges-row">
+            <span class="ep-kicker">S${mapping.seasonNumber || 1} E${ep.number}</span>
+            ${isNextDubEp ? `<span class="ep-dub-eta-badge">Dub in ${fmtCountdown(dubInfo.nextDubAiringAt)}</span>` : (isUndubbed ? `<span class="ep-sub-only-badge">SUB ONLY</span>` : "")}
+          </div>
           <div class="ep-title">${esc(ep.title)}</div>
           ${ep.overview ? `<div class="ep-desc">${esc(ep.overview)}</div>` : ""}
-          ${dlDone && dl.progress?.total ? `<div class="ep-status-line teal">${fmtBytes(dl.progress.total)} • Ready offline</div>` : ""}
-          ${dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED") ? `<div class="ep-status-line orange">${esc(dl.message || `Downloading ${dlPct}%`)}</div><div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>` : ""}
-          ${dl?.state === "FAILED" ? `<div class="ep-status-line err">${esc(dl.message || "Download failed")}</div>` : ""}
+          <div data-dl-status="1"></div>
         </div>
       `;
+
+      const dlBtn = row.querySelector("[data-dl-btn]");
+      const statusHost = row.querySelector("[data-dl-status]");
+      const syncEpDl = () => {
+        const dl = state.downloads.find((d) => d.key === dlKey);
+        const dlDone = dl?.state === "COMPLETE";
+        const dlPct = dl?.progress?.total > 0 ? Math.min(100, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
+        dlBtn.classList.toggle("done", dlDone);
+        if (dlDone) {
+          dlBtn.innerHTML = `${svgIcon("downloadDone", 14)}<span>Remove</span>`;
+          statusHost.innerHTML = dl.progress?.total ? `<div class="ep-status-line teal">${fmtBytes(dl.progress.total)} • Ready offline</div>` : `<div class="ep-status-line teal">Ready offline</div>`;
+        } else if (dl?.state === "DOWNLOADING" || dl?.state === "QUEUED") {
+          dlBtn.innerHTML = `${svgIcon("pause", 14)}<span>Pause</span>`;
+          const spd = dl.progress?.speedBps > 0 ? `${fmtBytes(dl.progress.speedBps)}/s` : "";
+          const peers = dl.progress?.peers > 0 ? `${dl.progress.peers} peers` : "";
+          const line = dl.state === "QUEUED" ? "Queued…" : [dlPct > 0 ? `${dlPct}%` : "Downloading…", spd, peers].filter(Boolean).join(" · ");
+          statusHost.innerHTML = `<div class="ep-status-line orange">${esc(line)}</div><div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>`;
+        } else if (dl?.state === "PAUSED") {
+          dlBtn.innerHTML = `${svgIcon("play", 14)}<span>Resume</span>`;
+          statusHost.innerHTML = `<div class="ep-status-line">Paused (${dlPct}%)</div><div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>`;
+        } else if (dl?.state === "WAITING_FOR_NETWORK") {
+          dlBtn.innerHTML = `${svgIcon("refresh", 14)}<span>Retry</span>`;
+          statusHost.innerHTML = `<div class="ep-status-line orange">Waiting for connection (${dlPct}%)…</div><div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>`;
+        } else if (dl?.state === "FAILED") {
+          dlBtn.innerHTML = `${svgIcon("refresh", 14)}<span>Retry</span>`;
+          statusHost.innerHTML = `<div class="ep-status-line err">${esc(dl.message || "Download failed")}</div>`;
+        } else {
+          dlBtn.innerHTML = `${svgIcon("download", 14)}<span>Download</span>`;
+          statusHost.innerHTML = "";
+        }
+      };
+      syncEpDl();
+      epRowUpdaters.push(syncEpDl);
+
       row.addEventListener("click", () => startAnimePlayback(anime, ep.number, mapping));
       row.addEventListener("contextmenu", async (e) => {
         e.preventDefault();
@@ -1352,15 +1492,28 @@ async function renderDetail(container, entry) {
         toast(watched ? `Marked Ep ${ep.number} unwatched` : `Marked Ep ${ep.number} watched`);
         renderDetail(container, entry);
       });
-      row.querySelector(".ep-dl-pill").addEventListener("click", (e) => {
+      dlBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (dlDone) deleteSingleAnimeDownload(dl, () => renderDetail(container, entry));
-        else if (dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED")) {
-          invoke("vault_delete_download", { key: dl.key }).then(async () => { await refreshDownloads(); renderDetail(container, entry); });
-        } else queueAnimeDownload(anime, mapping, ep);
+        const dl = state.downloads.find((d) => d.key === dlKey);
+        if (dl?.state === "COMPLETE") {
+          deleteSingleAnimeDownload(dl, () => syncEpDl());
+        } else if (dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED")) {
+          invoke("vault_pause_download", { key: dl.key }).then(() => refreshDownloads(true)).catch(() => {});
+        } else if (dl && ["PAUSED", "WAITING_FOR_NETWORK", "FAILED"].includes(dl.state)) {
+          invoke("vault_resume_download", { key: dl.key }).then((ok) => {
+            if (!ok) queueAnimeDownload(anime, mapping, ep);
+            else refreshDownloads(true);
+          }).catch(() => queueAnimeDownload(anime, mapping, ep));
+        } else {
+          queueAnimeDownload(anime, mapping, ep);
+        }
       });
       listEl.appendChild(row);
     }
+    entry._syncDownloadRows = () => {
+      syncBulkDlButton();
+      for (const fn of epRowUpdaters) fn();
+    };
     rightBody.appendChild(listEl);
   };
 
@@ -1419,7 +1572,9 @@ function openFullListEditorModal(anime, onDone) {
           delete state.localSaved[anime.id];
           await saveStore("localSaved", state.localSaved);
           if (activeToken() && entry.id) {
-            await deleteAniListEntry(entry.id, activeToken()).catch(() => {});
+            await deleteAniListEntry(entry.id, activeToken(), anime.id).catch(() => {});
+            invalidateUserListsDiskCache(activeUser()?.id);
+            invalidateDetailDiskCache(anime.id);
             state.userLists = null;
           }
           closeModal();
@@ -1437,6 +1592,8 @@ function openFullListEditorModal(anime, onDone) {
           await saveStore("localSaved", state.localSaved);
           if (activeToken()) {
             await saveAniListEntry(anime.id, { status, progress, score }, activeToken()).catch((e) => toast(e.message));
+            invalidateUserListsDiskCache(activeUser()?.id);
+            invalidateDetailDiskCache(anime.id);
             state.userLists = null;
           }
           closeModal();
@@ -1478,15 +1635,26 @@ function openFullListEditorModal(anime, onDone) {
   });
 }
 
-function openAnimeDownloadDialog(avail, onEnqueue) {
-  let custom = Math.min(5, avail.length);
+function openAnimeDownloadDialog(avail, onEnqueue, undubbedCount = 0) {
+  let skipUndubbed = undubbedCount > 0;
+  const effCount = () => Math.max(0, skipUndubbed ? avail.length - undubbedCount : avail.length);
+  let custom = Math.min(5, Math.max(1, effCount()));
   openModal({
     title: "Download Unwatched Episodes",
     html: `
-      <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${avail.length} unwatched episodes ready to download</div>
+      <div id="adl-summary" style="font-size:13px;color:var(--muted);margin-bottom:10px">${effCount()} unwatched episodes ready to download</div>
+      ${undubbedCount > 0 ? `
+        <div class="setting-row" style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid var(--border)">
+          <div>
+            <div class="setting-label" style="font-size:12.5px">Skip undubbed episodes (${undubbedCount})</div>
+            <div class="setting-sub">Only download episodes with an English dub available.</div>
+          </div>
+          ${renderSwitch("adl-skip-undub", skipUndubbed)}
+        </div>
+      ` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         ${avail.length > 5 ? `<button id="adl-5" class="btn-ghost btn-sm">Next 5 Episodes</button>` : ""}
-        <button id="adl-all" class="btn-primary btn-sm">Download All Unwatched (${avail.length})</button>
+        <button id="adl-all" class="btn-primary btn-sm">Download All (${effCount()})</button>
       </div>
       <div class="setting-row">
         <span class="setting-label">Custom count: <b id="adl-cnt">${custom}</b></span>
@@ -1499,11 +1667,22 @@ function openAnimeDownloadDialog(avail, onEnqueue) {
     `,
     actions: [{ label: "Cancel", cls: "btn-ghost", onClick: closeModal }],
     onMount(root) {
-      root.querySelector("#adl-5")?.addEventListener("click", () => { closeModal(); onEnqueue(5); });
-      root.querySelector("#adl-all")?.addEventListener("click", () => { closeModal(); onEnqueue(avail.length); });
+      const syncCounts = () => {
+        const maxN = Math.max(1, effCount());
+        custom = Math.max(1, Math.min(maxN, custom));
+        root.querySelector("#adl-summary").textContent = `${effCount()} unwatched episodes ready to download`;
+        root.querySelector("#adl-all").textContent = `Download All (${effCount()})`;
+        root.querySelector("#adl-cnt").textContent = String(custom);
+      };
+      root.querySelector("#adl-skip-undub")?.addEventListener("change", (e) => {
+        skipUndubbed = e.target.checked;
+        syncCounts();
+      });
+      root.querySelector("#adl-5")?.addEventListener("click", () => { closeModal(); onEnqueue(5, skipUndubbed); });
+      root.querySelector("#adl-all")?.addEventListener("click", () => { closeModal(); onEnqueue(effCount(), skipUndubbed); });
       root.querySelector("#adl-dec").addEventListener("click", () => { custom = Math.max(1, custom - 1); root.querySelector("#adl-cnt").textContent = String(custom); });
-      root.querySelector("#adl-inc").addEventListener("click", () => { custom = Math.min(avail.length, custom + 1); root.querySelector("#adl-cnt").textContent = String(custom); });
-      root.querySelector("#adl-go").addEventListener("click", () => { closeModal(); onEnqueue(custom); });
+      root.querySelector("#adl-inc").addEventListener("click", () => { custom = Math.min(Math.max(1, effCount()), custom + 1); root.querySelector("#adl-cnt").textContent = String(custom); });
+      root.querySelector("#adl-go").addEventListener("click", () => { closeModal(); onEnqueue(custom, skipUndubbed); });
     },
   });
 }
@@ -1591,6 +1770,7 @@ async function renderMyLists(container) {
 
   if (state.listSubTab === "__downloads__") {
     const host = document.createElement("div");
+    host.id = "downloads-tab-host";
     renderDownloads(host);
     container.appendChild(host);
     return;
@@ -1681,15 +1861,83 @@ function renderDownloads(container) {
     return;
   }
 
-  const totalBytes = dls.filter((d) => d.state === "COMPLETE").reduce((s, d) => s + (d.progress?.total || 0), 0);
-  const doneCount = dls.filter((d) => d.state === "COMPLETE").length;
+  const completed = dls.filter((d) => d.state === "COMPLETE");
+  const queueItems = dls.filter((d) => d.state !== "COMPLETE");
+  const resumableCnt = queueItems.filter((d) => ["PAUSED", "WAITING_FOR_NETWORK", "FAILED"].includes(d.state)).length;
+  const totalBytes = completed.reduce((s, d) => s + (d.progress?.total || 0), 0);
+
   const header = document.createElement("div");
-  header.style.cssText = "padding: 12px 18px 0; font-size: 12px; color: var(--muted);";
-  header.textContent = `${doneCount} saved • ${fmtBytes(totalBytes) || "0 MB"} • Right-click any cover to delete a series`;
+  header.style.cssText = "padding: 12px 20px 0; font-size: 12px; color: var(--muted); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;";
+  header.innerHTML = `<span>${completed.length} saved · ${fmtBytes(totalBytes) || "0 MB"}${queueItems.length ? ` · ${queueItems.length} in queue` : ""}</span><span>Right-click any cover to delete a series</span>`;
   container.appendChild(header);
 
+  if (queueItems.length) {
+    const qSec = document.createElement("section");
+    qSec.className = "dl-queue-section";
+    qSec.innerHTML = `
+      <div class="dl-queue-head">
+        <span class="dl-queue-title">Active &amp; Queued (${queueItems.length})</span>
+        ${resumableCnt > 0 ? `<button id="dl-resume-all" class="btn-primary btn-sm">Resume All (${resumableCnt})</button>` : ""}
+      </div>
+      <div class="dl-queue-list" id="dl-queue-list"></div>
+    `;
+    qSec.querySelector("#dl-resume-all")?.addEventListener("click", async () => {
+      const n = await invoke("vault_resume_all_downloads").catch(() => 0);
+      if (n > 0) toast(`Resumed ${n} download(s).`);
+      refreshDownloads(true);
+    });
+    const listEl = qSec.querySelector("#dl-queue-list");
+    for (const d of queueItems) {
+      const pct = d.progress?.total > 0 ? Math.min(100, Math.round((d.progress.bytes / d.progress.total) * 100)) : 0;
+      const spd = d.progress?.speedBps > 0 ? `${fmtBytes(d.progress.speedBps)}/s` : "";
+      const peers = d.progress?.peers > 0 ? `${d.progress.peers} peers` : "";
+      const badgeCls = d.state === "WAITING_FOR_NETWORK" ? "waiting" : d.state === "PAUSED" ? "paused" : d.state === "FAILED" ? "failed" : "";
+      const stateLabel = d.state === "WAITING_FOR_NETWORK" ? "Waiting for Network" : d.state === "DOWNLOADING" ? `Downloading ${pct}%` : d.state;
+      const metaBits = [
+        d.progress?.total > 0 ? `${fmtBytes(d.progress.bytes)} / ${fmtBytes(d.progress.total)}` : null,
+        d.state === "DOWNLOADING" ? spd : null,
+        d.state === "DOWNLOADING" ? peers : null,
+        d.state !== "DOWNLOADING" && d.message ? d.message : null,
+      ].filter(Boolean).join(" · ");
+
+      const canPause = ["DOWNLOADING", "QUEUED", "WAITING_FOR_NETWORK"].includes(d.state);
+      const canResume = ["PAUSED", "WAITING_FOR_NETWORK", "FAILED", "CANCELLED"].includes(d.state);
+
+      const card = document.createElement("div");
+      card.className = "dl-queue-card";
+      card.innerHTML = `
+        <div class="dl-queue-info">
+          <div class="dl-queue-name">${esc(d.title)}${d.episode ? ` · Episode ${d.episode}` : ""}</div>
+          <div class="dl-queue-meta">
+            <span class="dl-state-badge ${badgeCls}">${esc(stateLabel)}</span>
+            ${metaBits ? `<span>${esc(metaBits)}</span>` : ""}
+          </div>
+          <div class="ep-dl-bar"><div style="width:${pct}%"></div></div>
+        </div>
+        <div class="dl-queue-actions">
+          ${canPause ? `<button class="dl-mini-btn" data-q-pause="1">Pause</button>` : ""}
+          ${canResume ? `<button class="dl-mini-btn accent" data-q-resume="1">${d.state === "FAILED" ? "Retry" : "Resume"}</button>` : ""}
+          <button class="dl-mini-btn danger" data-q-cancel="1">Cancel</button>
+        </div>
+      `;
+      card.querySelector("[data-q-pause]")?.addEventListener("click", () => {
+        invoke("vault_pause_download", { key: d.key }).then(() => refreshDownloads(true)).catch(() => {});
+      });
+      card.querySelector("[data-q-resume]")?.addEventListener("click", () => {
+        invoke("vault_resume_download", { key: d.key }).then(() => refreshDownloads(true)).catch(() => {});
+      });
+      card.querySelector("[data-q-cancel]")?.addEventListener("click", () => {
+        invoke("vault_cancel_download", { key: d.key }).then(() => refreshDownloads(true)).catch(() => {});
+      });
+      listEl.appendChild(card);
+    }
+    container.appendChild(qSec);
+  }
+
+  if (!completed.length) return;
+
   const bySeries = new Map();
-  for (const d of dls) {
+  for (const d of completed) {
     if (!bySeries.has(d.seriesId)) bySeries.set(d.seriesId, []);
     bySeries.get(d.seriesId).push(d);
   }
@@ -1698,14 +1946,13 @@ function renderDownloads(container) {
   for (const [seriesId, group] of bySeries.entries()) {
     const first = group[0];
     const animeId = parseInt(seriesId.replace(/^al/, ""), 10) || 0;
-    const ready = group.filter((d) => d.state === "COMPLETE").length;
-    const active = group.filter((d) => d.state === "DOWNLOADING" || d.state === "QUEUED").length;
+    const ready = group.length;
     const entry = getAnimeListEntry(animeId);
     const watchedCnt = group.filter((d) => (d.episode && entry?.progress >= d.episode) || !!state.progress[progressKey(animeId, d.episode)]?.completed).length;
-    const allWatched = ready > 0 && watchedCnt >= group.length && active === 0;
-    const sub = active > 0 ? `${ready}/${group.length} Ready • Downloading…`
-      : !allWatched && watchedCnt > 0 ? `${group.length} Saved • ${watchedCnt}/${group.length} Watched`
-        : `${group.length} ${group.length === 1 ? "Episode" : "Episodes"} Saved`;
+    const allWatched = ready > 0 && watchedCnt >= ready;
+    const sub = !allWatched && watchedCnt > 0
+      ? `${ready} Saved • ${watchedCnt}/${ready} Watched`
+      : `${ready} ${ready === 1 ? "Episode" : "Episodes"} Saved`;
     const cachedFull = state.vaultMeta[seriesId]?.anime;
     const cardAnime = cachedFull || { id: animeId, title: first.title, poster: first.poster, format: "TV" };
     grid.appendChild(createAnimeCard(cardAnime, {
@@ -2529,6 +2776,7 @@ async function renderSearchResultsArea(host) {
 // Account & Settings (Exact Android SettingsScreen.kt 5-Card Layout, 720px max)
 // ============================================================================
 function renderSettings(container) {
+  const prevScroll = $("view-container")?.scrollTop || 0;
   const s = state.settings;
   const acc = activeAniList();
   const dlDone = state.downloads.filter((d) => d.state === "COMPLETE");
@@ -2619,9 +2867,17 @@ function renderSettings(container) {
           </div>
         </div>
         <div class="card-divider"></div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Auto-Play Sub When Dub Isn't Out</div>
+            <div class="setting-sub">Plays Japanese audio with English subtitles automatically when an episode is not dubbed yet.</div>
+          </div>
+          ${renderSwitch("set-autofallback", !!s.autoFallbackSub)}
+        </div>
+        <div class="card-divider"></div>
         <div class="choice-block">
           <div class="choice-label"><span>Default Playback Speed</span></div>
-          <div class="choice-grid">${[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-sp="${sp}">${sp}×</button>`).join("")}</div>
+          <div class="choice-grid">${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-sp="${sp}">${sp}×</button>`).join("")}</div>
         </div>
         <div class="card-divider"></div>
         <div class="choice-block">
@@ -2667,10 +2923,10 @@ function renderSettings(container) {
           ${renderSwitch("set-rep", s.reportProgress)}
         </div>
         <div class="card-divider"></div>
-        <div class="choice-block">
+        <div class="choice-block" id="set-comp-block" style="opacity:${s.reportProgress ? "1" : "0.45"}">
           <div class="choice-label"><span>Track Watched at Percentage</span><span id="set-comp-lbl" style="color:var(--accent);font-weight:800">${s.completionPct}%</span></div>
-          <input id="set-comp" class="full-slider" type="range" min="10" max="100" step="5" value="${s.completionPct}" />
-          <div class="choice-grid">${[50, 75, 80, 90, 95].map((p) => `<button class="choice-tile ${s.completionPct === p ? "active" : ""}" data-cp="${p}">${p}%</button>`).join("")}</div>
+          <input id="set-comp" class="full-slider" type="range" min="10" max="100" step="5" value="${s.completionPct}" ${s.reportProgress ? "" : "disabled"} />
+          <div class="choice-grid">${[50, 75, 80, 90, 95].map((p) => `<button class="choice-tile ${s.completionPct === p ? "active" : ""}" data-cp="${p}" ${s.reportProgress ? "" : "disabled"}>${p}%</button>`).join("")}</div>
         </div>
         <div class="card-divider"></div>
         <div class="setting-row">
@@ -2692,7 +2948,10 @@ function renderSettings(container) {
           </div>
           ${renderSwitch("set-confdl", s.confirmDeleteDownloads)}
         </div>
-        <button id="btn-open-dl" class="btn-ghost btn-full">${svgIcon("cloudDownload", 16)}<span>Open Downloads</span></button>
+        <div class="btn-row-equal">
+          <button id="btn-open-dl" class="btn-ghost">${svgIcon("cloudDownload", 16)}<span>Open Downloads</span></button>
+          <button id="btn-open-dl-folder" class="btn-ghost"><span>Open Folder</span></button>
+        </div>
         <div class="card-divider"></div>
         <div>
           <div class="setting-label">Nanami Anime v${esc(state.appVersion)}</div>
@@ -2703,11 +2962,15 @@ function renderSettings(container) {
           <button id="btn-check-update" class="btn-primary">Check for Updates</button>
           <button id="btn-run-diag" class="btn-ghost">Check Connection</button>
         </div>
+        <button id="btn-whats-new" class="btn-ghost btn-full">What's New in This Update</button>
+        <button id="btn-check-rotator" class="btn-rotator-subtle">Install Latest Rotator (Testing)</button>
         <div id="diag-results" class="modal-list hidden"></div>
         <button id="btn-copy-diag" class="btn-ghost btn-full hidden">Copy Connection Report</button>
       </div>
     </div>
   `;
+
+  if ($("view-container")) $("view-container").scrollTop = prevScroll;
 
   container.querySelector("#btn-al-add").addEventListener("click", () => openAniListAuthModal(state.anilistAccounts.length > 0));
   container.querySelectorAll("[data-use-al]").forEach((row) => row.addEventListener("click", async (e) => {
@@ -2721,16 +2984,31 @@ function renderSettings(container) {
     await saveStore("activeAniListId", null);
     updateRailUI(); updateTopbar(); renderSettings(container);
   });
-  container.querySelectorAll("[data-del-al]").forEach((b) => b.addEventListener("click", async (e) => {
+  container.querySelectorAll("[data-del-al]").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const id = b.dataset.delAl;
-    state.anilistAccounts = state.anilistAccounts.filter((a) => String(a.id) !== String(id));
-    if (String(state.activeAniListId) === String(id)) state.activeAniListId = state.anilistAccounts[0]?.id || null;
-    state.userLists = null;
-    await saveStore("anilistAccounts", state.anilistAccounts);
-    await saveStore("activeAniListId", state.activeAniListId);
-    updateRailUI(); updateTopbar(); renderSettings(container);
-    toast("Removed AniList account.");
+    const victim = state.anilistAccounts.find((a) => String(a.id) === String(id));
+    openModal({
+      title: "Remove AniList Account?",
+      html: `<p style="margin:0;color:var(--muted);font-size:13.5px">Disconnect <b>@${esc(victim?.user?.name || "AniList")}</b> from this device? Your lists on AniList will not be affected.</p>`,
+      actions: [
+        { label: "Cancel", cls: "btn-ghost", onClick: closeModal },
+        {
+          label: "Remove",
+          cls: "btn-danger",
+          onClick: async () => {
+            closeModal();
+            state.anilistAccounts = state.anilistAccounts.filter((a) => String(a.id) !== String(id));
+            if (String(state.activeAniListId) === String(id)) state.activeAniListId = state.anilistAccounts[0]?.id || null;
+            state.userLists = null;
+            await saveStore("anilistAccounts", state.anilistAccounts);
+            await saveStore("activeAniListId", state.activeAniListId);
+            updateRailUI(); updateTopbar(); renderSettings(container);
+            toast("Removed AniList account.");
+          },
+        },
+      ],
+    });
   }));
   container.querySelector("#btn-open-dl").addEventListener("click", () => {
     state.tab = "list";
@@ -2738,26 +3016,66 @@ function renderSettings(container) {
     state.detailStack = [];
     renderCurrentView();
   });
+  container.querySelector("#btn-open-dl-folder").addEventListener("click", () => {
+    invoke("vault_open_folder").catch((e) => toast(`Could not open folder: ${e}`));
+  });
 
-  container.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { s.preferredQuality = b.dataset.q; saveStore("settings", s); renderSettings(container); }));
-  container.querySelectorAll("[data-dub]").forEach((b) => b.addEventListener("click", () => { s.preferDub = b.dataset.dub === "1"; saveStore("settings", s); renderSettings(container); }));
-  container.querySelectorAll("[data-sp]").forEach((b) => b.addEventListener("click", () => { s.defaultSpeed = parseFloat(b.dataset.sp); saveStore("settings", s); renderSettings(container); }));
+  container.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
+    s.preferredQuality = b.dataset.q; saveStore("settings", s);
+    container.querySelectorAll("[data-q]").forEach((x) => x.classList.toggle("active", x.dataset.q === s.preferredQuality));
+  }));
+  container.querySelectorAll("[data-dub]").forEach((b) => b.addEventListener("click", () => {
+    s.preferDub = b.dataset.dub === "1"; saveStore("settings", s);
+    container.querySelectorAll("[data-dub]").forEach((x) => x.classList.toggle("active", (x.dataset.dub === "1") === s.preferDub));
+  }));
+  container.querySelector("#set-autofallback").addEventListener("change", (e) => { s.autoFallbackSub = e.target.checked; saveStore("settings", s); });
+  container.querySelectorAll("[data-sp]").forEach((b) => b.addEventListener("click", () => {
+    s.defaultSpeed = parseFloat(b.dataset.sp); saveStore("settings", s);
+    container.querySelectorAll("[data-sp]").forEach((x) => x.classList.toggle("active", Math.abs(parseFloat(x.dataset.sp) - s.defaultSpeed) < 0.05));
+  }));
   container.querySelectorAll("[data-ssz]").forEach((b) => b.addEventListener("click", () => {
     s.subScale = parseFloat(b.dataset.ssz); saveStore("settings", s);
     invoke("mpv_set_sub_style", { scale: s.subScale, blackFill: s.subBlackFill }).catch(() => {});
-    renderSettings(container);
+    container.querySelectorAll("[data-ssz]").forEach((x) => x.classList.toggle("active", Math.abs(parseFloat(x.dataset.ssz) - s.subScale) < 0.05));
   }));
   container.querySelector("#set-subbg").addEventListener("change", (e) => { s.subBlackFill = e.target.checked; saveStore("settings", s); invoke("mpv_set_sub_style", { scale: s.subScale, blackFill: s.subBlackFill }).catch(() => {}); });
   container.querySelector("#set-autoplay").addEventListener("change", (e) => { s.autoplay = e.target.checked; saveStore("settings", s); });
   container.querySelector("#set-autoskip").addEventListener("change", (e) => { s.autoSkipOp = e.target.checked; saveStore("settings", s); });
-  container.querySelector("#set-pprog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); });
-  container.querySelector("#set-rep").addEventListener("change", (e) => { s.reportProgress = e.target.checked; saveStore("settings", s); });
+  container.querySelector("#set-pprog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); updatePersistentProgressBar(); });
+  container.querySelector("#set-rep").addEventListener("change", (e) => {
+    s.reportProgress = e.target.checked; saveStore("settings", s);
+    const blk = container.querySelector("#set-comp-block");
+    if (blk) blk.style.opacity = s.reportProgress ? "1" : "0.45";
+    const sl = container.querySelector("#set-comp");
+    if (sl) sl.disabled = !s.reportProgress;
+    container.querySelectorAll("[data-cp]").forEach((x) => { x.disabled = !s.reportProgress; });
+  });
   container.querySelector("#set-rem").addEventListener("change", (e) => { s.rememberPosition = e.target.checked; saveStore("settings", s); });
   container.querySelector("#set-confdl").addEventListener("change", (e) => { s.confirmDeleteDownloads = e.target.checked; saveStore("settings", s); });
-  container.querySelector("#set-hnsfw").addEventListener("change", (e) => { s.hideNsfw = e.target.checked; saveStore("settings", s); state.homeCache.clear(); state.searchBrowseCache.clear(); });
+  container.querySelector("#set-hnsfw").addEventListener("change", (e) => {
+    s.hideNsfw = e.target.checked;
+    if (s.hideNsfw && state.searchBrowseChip === "hentai") state.searchBrowseChip = "for_you";
+    saveStore("settings", s);
+    state.homeCache.clear();
+    state.searchBrowseCache.clear();
+  });
   container.querySelector("#set-dntnsfw").addEventListener("change", (e) => { s.doNotTrackNsfw = e.target.checked; saveStore("settings", s); });
-  container.querySelector("#set-comp").addEventListener("input", (e) => { s.completionPct = parseInt(e.target.value, 10); container.querySelector("#set-comp-lbl").textContent = `${s.completionPct}%`; saveStore("settings", s); });
-  container.querySelectorAll("[data-cp]").forEach((b) => b.addEventListener("click", () => { s.completionPct = parseInt(b.dataset.cp, 10); saveStore("settings", s); renderSettings(container); }));
+
+  let compDebounce = null;
+  container.querySelector("#set-comp").addEventListener("input", (e) => {
+    s.completionPct = parseInt(e.target.value, 10);
+    container.querySelector("#set-comp-lbl").textContent = `${s.completionPct}%`;
+    container.querySelectorAll("[data-cp]").forEach((x) => x.classList.toggle("active", parseInt(x.dataset.cp, 10) === s.completionPct));
+    if (compDebounce) clearTimeout(compDebounce);
+    compDebounce = setTimeout(() => saveStore("settings", s), 250);
+  });
+  container.querySelectorAll("[data-cp]").forEach((b) => b.addEventListener("click", () => {
+    s.completionPct = parseInt(b.dataset.cp, 10); saveStore("settings", s);
+    const sl = container.querySelector("#set-comp");
+    if (sl) sl.value = String(s.completionPct);
+    container.querySelector("#set-comp-lbl").textContent = `${s.completionPct}%`;
+    container.querySelectorAll("[data-cp]").forEach((x) => x.classList.toggle("active", parseInt(x.dataset.cp, 10) === s.completionPct));
+  }));
 
   let lastDiag = "";
   container.querySelector("#btn-run-diag").addEventListener("click", async () => {
@@ -2774,6 +3092,8 @@ function renderSettings(container) {
   });
   container.querySelector("#btn-copy-diag").addEventListener("click", () => { if (lastDiag) navigator.clipboard?.writeText(lastDiag).then(() => toast("Copied connection report!")); });
 
+  container.querySelector("#btn-whats-new").addEventListener("click", () => openWhatsNewModal(false));
+
   container.querySelector("#btn-check-update").addEventListener("click", async () => {
     const lbl = container.querySelector("#update-status-text");
     lbl.textContent = "Checking for updates…";
@@ -2781,17 +3101,188 @@ function renderSettings(container) {
       const res = await invoke("check_app_update");
       if (res.hasUpdate) {
         lbl.innerHTML = `Update available: <b>v${esc(res.latestVersion)}</b>!`;
-        openModal({
-          title: `Update to v${res.latestVersion}?`,
-          html: `<p style="margin:0;color:var(--muted);font-size:13.5px">A new version is ready to download and install (${fmtBytes(res.exeSize)}).</p>`,
-          actions: [
-            { label: "Later", cls: "btn-ghost", onClick: closeModal },
-            { label: "Install Now", cls: "btn-primary", onClick: async () => { closeModal(); toast("Downloading update…"); await invoke("install_app_update", { expectedSha256: res.sha256 }).catch((e) => toast(`Update failed: ${e}`)); } },
-          ],
-        });
+        openUpdateInstallModal(res, false);
       } else lbl.textContent = `You're up to date (v${res.currentVersion}).`;
     } catch { lbl.textContent = "Couldn't check for updates right now."; }
   });
+
+  container.querySelector("#btn-check-rotator").addEventListener("click", async () => {
+    const lbl = container.querySelector("#update-status-text");
+    lbl.textContent = "Checking latest testing rotator…";
+    try {
+      const res = await invoke("check_rotator_update");
+      lbl.textContent = `Latest testing build: v${res.latestVersion}`;
+      openUpdateInstallModal(res, true);
+    } catch {
+      lbl.textContent = "Couldn't reach the testing rotator channel right now.";
+    }
+  });
+}
+
+function openUpdateInstallModal(res, isRotator = false) {
+  let installing = false;
+  let unlistenProg = null;
+  const notesHtml = Array.isArray(res.notes) && res.notes.length
+    ? `<ul class="whats-new-list">${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`
+    : "";
+  openModal({
+    title: isRotator ? `Install Rotator v${res.latestVersion}?` : `Update to v${res.latestVersion}?`,
+    html: `
+      ${isRotator ? `<div class="whats-new-badge" style="margin-bottom:8px">PRE-RELEASE TESTING BUILD</div>` : ""}
+      <p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.5">
+        ${isRotator
+          ? `This is a rolling development build (${fmtBytes(res.exeSize) || "installer"}). It may contain experimental changes before stable release.`
+          : `A verified update is ready to download and install (${fmtBytes(res.exeSize) || "installer"}).`}
+      </p>
+      ${notesHtml}
+      <div id="upd-prog-wrap" class="update-progress-wrap hidden">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)">
+          <span id="upd-prog-lbl">Downloading verified installer…</span>
+          <b id="upd-prog-pct" style="color:#fff">0%</b>
+        </div>
+        <div class="update-progress-track"><div id="upd-prog-fill" class="update-progress-fill"></div></div>
+      </div>
+    `,
+    actions: [
+      { label: "Cancel", cls: "btn-ghost", onClick: () => { if (!installing) closeModal(); } },
+      {
+        label: isRotator ? "Install Rotator" : "Install Now",
+        cls: "btn-primary",
+        onClick: async () => {
+          if (installing) return;
+          installing = true;
+          const wrap = $("upd-prog-wrap");
+          if (wrap) wrap.classList.remove("hidden");
+          unlistenProg = await listen("updater:progress", (ev) => {
+            const pct = Math.max(0, Math.min(100, Number(ev.payload?.percent || 0)));
+            const fill = $("upd-prog-fill");
+            const pctEl = $("upd-prog-pct");
+            const lblEl = $("upd-prog-lbl");
+            if (fill) fill.style.width = `${pct}%`;
+            if (pctEl) pctEl.textContent = `${pct}%`;
+            if (lblEl) lblEl.textContent = pct >= 100 ? "Launching installer…" : "Downloading & verifying SHA-256…";
+          });
+          try {
+            await invoke("install_app_update", {
+              expectedSha256: res.sha256 || "",
+              downloadUrl: res.downloadUrl || null,
+              assetName: res.assetName || null,
+            });
+          } catch (e) {
+            installing = false;
+            if (unlistenProg) { try { unlistenProg(); } catch {} unlistenProg = null; }
+            toast(`Update failed: ${e}`);
+            closeModal();
+          }
+        },
+      },
+    ],
+  });
+}
+
+function openWhatsNewModal(persistSeen = true) {
+  const ver = state.appVersion || APP_WHATS_NEW.version;
+  openModal({
+    title: `What's New in Nanami Anime v${ver}`,
+    html: `
+      <div class="whats-new-badge">${esc(APP_WHATS_NEW.headline)}</div>
+      <ul class="whats-new-list">
+        ${APP_WHATS_NEW.notes.map((n) => `<li>${esc(n)}</li>`).join("")}
+      </ul>
+    `,
+    actions: [
+      {
+        label: "Got It",
+        cls: "btn-primary",
+        onClick: () => {
+          if (persistSeen) {
+            state.lastSeenVersion = ver;
+            saveStore("lastSeenVersion", ver);
+          }
+          closeModal();
+        },
+      },
+    ],
+  });
+}
+
+async function runStartupNotices() {
+  const notice = await fetchRemoteNotice("anime-desktop", state.appVersion).catch(() => null);
+  const dismissed = new Set(Array.isArray(state.dismissedNotices) ? state.dismissedNotices : []);
+  const shouldShowWhatsNew = Boolean(state.appVersion && state.lastSeenVersion !== state.appVersion);
+
+  const openNoticeModal = (n) => {
+    const isForce = n.type === "force_update";
+    const isSoftUpdate = n.type === "soft_update";
+    const actions = [];
+    if (!isForce) {
+      actions.push({
+        label: n.dismissLabel || "Dismiss",
+        cls: "btn-ghost",
+        onClick: () => {
+          if (!dismissed.has(n.id)) {
+            state.dismissedNotices = [...dismissed, n.id].slice(-40);
+            saveStore("dismissedNotices", state.dismissedNotices);
+          }
+          closeModal();
+          if (shouldShowWhatsNew && state.lastSeenVersion !== state.appVersion) openWhatsNewModal(true);
+        },
+      });
+    }
+    if (isForce || isSoftUpdate) {
+      actions.push({
+        label: n.ctaLabel || "Update Now",
+        cls: "btn-primary",
+        onClick: async () => {
+          try {
+            const meta = await invoke("check_app_update");
+            if (meta?.sha256) {
+              closeModal();
+              openUpdateInstallModal(meta, false);
+              return;
+            }
+          } catch {}
+          if (n.ctaUrl) invoke("open_external_url", { url: n.ctaUrl }).catch(() => {});
+          else toast("Could not fetch update package right now.");
+        },
+      });
+    } else if (n.ctaUrl) {
+      actions.push({
+        label: n.ctaLabel || "Learn More",
+        cls: "btn-primary",
+        onClick: () => {
+          invoke("open_external_url", { url: n.ctaUrl }).catch(() => {});
+          if (!dismissed.has(n.id)) {
+            state.dismissedNotices = [...dismissed, n.id].slice(-40);
+            saveStore("dismissedNotices", state.dismissedNotices);
+          }
+          closeModal();
+        },
+      });
+    }
+
+    openModal({
+      title: n.title || (isForce ? "Update Required" : "Announcement"),
+      html: `
+        ${isForce ? `<div class="whats-new-badge" style="margin-bottom:8px">REQUIRED UPDATE</div>` : ""}
+        <div style="font-size:13.5px;color:#DDE0EA;line-height:1.55;white-space:pre-line">${esc(n.message || "")}</div>
+      `,
+      actions,
+      blockBackdrop: isForce,
+    });
+  };
+
+  if (notice && notice.type === "force_update") {
+    openNoticeModal(notice);
+    return;
+  }
+  if (shouldShowWhatsNew) {
+    openWhatsNewModal(true);
+    return;
+  }
+  if (notice && !dismissed.has(notice.id)) {
+    openNoticeModal(notice);
+  }
 }
 
 async function completeAniListToken(token) {
@@ -2908,16 +3399,30 @@ async function toggleEpisodeWatched(anime, epNum, watched) {
   if (state.settings.doNotTrackNsfw && anime.isAdult) return;
   const pk = progressKey(anime.id, epNum);
   if (watched) {
-    state.progress[pk] = { animeId: anime.id, epNum, position: 1, duration: 1, completed: true, updatedAt: Date.now(), anime };
+    state.progress[pk] = { animeId: anime.id, epNum, position: 1, duration: 1, completed: true, updatedAt: Date.now(), anime: leanAnimeForProgress(anime) };
     if (activeToken()) {
       const status = anime.episodesCount && epNum >= anime.episodesCount ? "COMPLETED" : "CURRENT";
       saveAniListEntry(anime.id, { status, progress: epNum }, activeToken()).catch(() => {});
+      invalidateUserListsDiskCache(activeUser()?.id);
+      invalidateDetailDiskCache(anime.id);
       state.userLists = null;
     }
   } else {
     delete state.progress[pk];
   }
   await saveStore("progress", state.progress);
+}
+
+function leanAnimeForProgress(a) {
+  if (!a) return null;
+  return {
+    id: a.id, idMal: a.idMal || null, title: a.title, romaji: a.romaji || "",
+    poster: a.poster || null, banner: a.banner || null, format: a.format || "TV",
+    status: a.status || "", episodesCount: a.episodesCount || 0,
+    season: a.season || "", seasonYear: a.seasonYear || "",
+    averageScore: a.averageScore || 0, genres: a.genres || [],
+    isAdult: !!a.isAdult, hasEnglishDub: !!a.hasEnglishDub,
+  };
 }
 
 async function queueAnimeDownload(anime, mapping, ep, silent = false) {
@@ -2959,8 +3464,209 @@ async function queueAnimeDownload(anime, mapping, ep, silent = false) {
 }
 
 // ============================================================================
-// Playback Engine (4s Advisory, Auto-Failover, Source Memory, OpenSubtitles, AniSkip)
+// Windows SMTC + Slow-Buffering "Download Instead" + Playback Engine
 // ============================================================================
+function syncSmtcMetadata() {
+  const p = state.player;
+  if (!p.active || !p.anime) return;
+  const sub = p.episode ? `Episode ${p.episode.number} · ${p.episode.title}` : (p.anime.format || "Nanami Anime");
+  invoke("smtc_update_metadata", {
+    title: p.anime.title || "Nanami Anime",
+    subtitle: sub,
+    artworkUrl: p.anime.poster || p.anime.banner || null,
+    hasNext: !!getAdjacentEpisode(1),
+    hasPrev: !!getAdjacentEpisode(-1),
+  }).catch(() => {});
+}
+
+function syncSmtcPlayback(forceStatus = null) {
+  const p = state.player;
+  const status = forceStatus || (!p.active ? "closed" : (!p.mpv?.ready ? "changing" : (p.mpv.paused ? "paused" : "playing")));
+  if (status === p.lastSmtcStatus) return;
+  p.lastSmtcStatus = status;
+  if (status === "closed") invoke("smtc_clear").catch(() => {});
+  else invoke("smtc_update_playback", { status }).catch(() => {});
+}
+
+function getPromotedDownload() {
+  const p = state.player;
+  if (!p.anime || !p.episode) return null;
+  const key = p.promotedDownloadKey || `al${p.anime.id}_e${p.episode.number}`;
+  return state.downloads.find((d) => d.key === key) || null;
+}
+
+function computeSlowBufferMessage() {
+  const p = state.player;
+  if (!p.active || p.offlinePath || p.errorText || p.slowBufferDismissed) return null;
+  const dl = getPromotedDownload();
+  if (dl?.state === "COMPLETE" && dl.filePath) {
+    return {
+      msg: `Episode ${p.episode?.number || ""} finished downloading! Ready to play offline.`,
+      offlineReady: true,
+      downloading: false,
+      filePath: dl.filePath,
+    };
+  }
+  if (dl && ["DOWNLOADING", "QUEUED", "WAITING_FOR_NETWORK"].includes(dl.state)) {
+    const pct = dl.progress?.total > 0 ? Math.min(100, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
+    const spd = dl.progress?.speedBps > 0 ? ` · ${fmtBytes(dl.progress.speedBps)}/s` : "";
+    return {
+      msg: dl.state === "WAITING_FOR_NETWORK"
+        ? `Offline download paused (${pct}%) · Waiting for connection…`
+        : `Downloading offline copy (${pct}%${spd})…`,
+      offlineReady: false,
+      downloading: true,
+    };
+  }
+  if (!p.slowBufferActive) return null;
+  const bps = p.lastStreamStats?.speedBps || (p.mpv?.cacheSpeedBps || 0);
+  // Never display raw fast speed (>= 1 MB/s) in a slow-buffering message!
+  const speedTag = bps > 0 && bps < 1024 * 1024 ? ` (${fmtBytes(bps)}/s)` : "";
+  return {
+    msg: `Taking a while to buffer${speedTag}. Download instead for smooth offline playback?`,
+    offlineReady: false,
+    downloading: false,
+  };
+}
+
+function evaluateSlowBuffering() {
+  const p = state.player;
+  if (!p.active || p.offlinePath || p.errorText || p.slowBufferDismissed) return;
+  const now = Date.now();
+  const bps = p.lastStreamStats?.speedBps || (p.mpv?.cacheSpeedBps || 0);
+
+  if (!p.mpv?.ready) {
+    if (!p.loadStartedAt) p.loadStartedAt = now;
+    const elapsed = now - p.loadStartedAt;
+    const threshold = bps >= 1024 * 1024 ? 28000 : (bps > 0 && bps < 320 * 1024 ? 11000 : 16000);
+    if (elapsed >= threshold && !p.slowBufferActive) {
+      p.slowBufferActive = true;
+      updateSlowBufferUI();
+    }
+    return;
+  }
+
+  if (p.mpv.buffering && !p.mpv.paused && !p.mpv.eof) {
+    if (!p.stallStartedAt) {
+      p.stallStartedAt = now;
+      p.stallTimestamps = [...(p.stallTimestamps || []).filter((t) => now - t <= 75000), now];
+    }
+    if ((now - p.stallStartedAt >= 8000 || p.stallTimestamps.length >= 3) && !p.slowBufferActive) {
+      p.slowBufferActive = true;
+      updateSlowBufferUI();
+      if (p.fullscreen) pulseFullscreenDeck();
+    }
+  } else {
+    p.stallStartedAt = 0;
+  }
+}
+
+async function triggerDownloadInstead() {
+  const p = state.player;
+  if (!p.active || !p.anime || !p.episode) return;
+  const src = p.selectedSource || p.sources[0];
+  if (!src) { toast("No downloadable source selected."); return; }
+  const dlKey = `al${p.anime.id}_e${p.episode.number}`;
+  p.promotedDownloadKey = dlKey;
+  state.vaultMeta[`al${p.anime.id}`] = { anime: p.anime, mapping: p.mapping };
+  saveStore("vaultMeta", state.vaultMeta);
+  const item = {
+    key: dlKey,
+    seriesId: `al${p.anime.id}`,
+    title: p.anime.title,
+    kind: "ANIME",
+    poster: p.anime.poster,
+    season: p.mapping?.seasonNumber || 1,
+    episode: p.episode.number,
+    episodeTitle: p.episode.title,
+    state: "QUEUED",
+    message: "Starting offline download…",
+    filePath: null,
+    progress: null,
+    coveredEpisodes: [],
+    segmentLabel: null,
+    sourceKey: src.infoHash ? `bt:${src.infoHash.toLowerCase()}:${src.fileIdx ?? -1}` : null,
+    requestedAt: Date.now(),
+    metadata: {},
+    magnetUri: streamMagnet(src),
+    directUrl: src.url && src.url.startsWith("https://") ? src.url : null,
+    preferredFileIdx: src.fileIdx ?? null,
+    filenameHint: src.behaviorHints?.filename || null,
+  };
+  try {
+    await invoke("vault_promote_stream_download", { item });
+    toast(`Downloading Ep ${p.episode.number} for offline playback!`);
+    refreshDownloads(true);
+    updateSlowBufferUI();
+  } catch (e) {
+    toast(`Could not start download: ${e}`);
+  }
+}
+
+async function switchToPromotedOfflineCopy() {
+  const p = state.player;
+  const dl = getPromotedDownload();
+  if (!dl?.filePath || !p.active) return;
+  p.offlinePath = dl.filePath;
+  p.selectedSource = null;
+  p.slowBufferActive = false;
+  p.slowBufferDismissed = true;
+  if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
+  await invoke("torrent_stop_stream").catch(() => {});
+  updateSlowBufferUI();
+  toast("Switched to offline copy!");
+  await loadIntoMpv(dl.filePath, p.sessionId);
+}
+
+let lastSlowBarKey = "";
+function updateSlowBufferUI() {
+  const bar = $("slow-buffer-bar");
+  if (!bar) return;
+  const p = state.player;
+  const info = (!p.minimized && !p.fullscreen) ? computeSlowBufferMessage() : null;
+  if (!info) {
+    if (lastSlowBarKey !== "") {
+      lastSlowBarKey = "";
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      syncMpvRect(true);
+    }
+    return;
+  }
+  const key = `${info.offlineReady ? "R" : info.downloading ? "D" : "S"}:${info.msg}`;
+  if (key === lastSlowBarKey) return;
+  lastSlowBarKey = key;
+  bar.classList.toggle("ready", !!info.offlineReady);
+  bar.classList.remove("hidden");
+  bar.innerHTML = `
+    <span class="slow-buffer-msg">${esc(info.msg)}</span>
+    <div class="slow-buffer-actions">
+      ${info.offlineReady
+        ? `<button id="slow-btn-play-off" class="btn-teal btn-sm">Play Offline Copy</button>`
+        : `<button id="slow-btn-dl" class="btn-primary btn-sm" ${info.downloading ? "disabled" : ""}>${info.downloading ? "Downloading…" : "Download Instead"}</button>
+           <button id="slow-btn-src" class="btn-ghost btn-sm">Switch Source</button>`}
+      <button id="slow-btn-close" class="icon-muted-btn" title="Dismiss">${svgIcon("close", 16)}</button>
+    </div>
+  `;
+  bar.querySelector("#slow-btn-play-off")?.addEventListener("click", switchToPromotedOfflineCopy);
+  bar.querySelector("#slow-btn-dl")?.addEventListener("click", triggerDownloadInstead);
+  bar.querySelector("#slow-btn-src")?.addEventListener("click", () => openPlayerSheet("sources"));
+  bar.querySelector("#slow-btn-close")?.addEventListener("click", () => {
+    p.slowBufferDismissed = true;
+    p.slowBufferActive = false;
+    updateSlowBufferUI();
+  });
+  syncMpvRect(true);
+}
+
+function updatePersistentProgressBar() {
+  const p = state.player;
+  const el = $("fullscreen-thin-progress");
+  if (!el) return;
+  const show = Boolean(state.settings.persistentProgress && p.active && !p.minimized && !p.fullscreen && p.mpv?.ready);
+  el.classList.toggle("hidden", !show);
+}
+
 function showOpeningAdvisory(anime) {
   const p = state.player;
   if (p.advisoryTimer) clearTimeout(p.advisoryTimer);
@@ -2973,8 +3679,11 @@ function showOpeningAdvisory(anime) {
   p.advisoryTimer = setTimeout(() => { strip.classList.add("hidden"); syncMpvRect(true); }, 3800);
 }
 
-async function startAnimePlayback(anime, epNum = 1, existingMapping = null) {
+async function startAnimePlayback(anime, epNum = 1, existingMapping = null, { forceSubFallback = false } = {}) {
   const p = state.player;
+  if (p.active && p.mpv?.ready && p.mpv.duration > 5 && p.mpv.position > 1) {
+    recordPlaybackProgress(p.mpv.position, p.mpv.duration, true);
+  }
   const sid = (p.sessionId = (p.sessionId || 0) + 1);
   clearNextCountdown();
   if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
@@ -2995,6 +3704,7 @@ async function startAnimePlayback(anime, epNum = 1, existingMapping = null) {
   p.active = true;
   p.minimized = false;
   p.drawerOverviewExpanded = false;
+  p.scrubbing = false;
   p.anime = anime;
   p.mapping = mapping;
   p.episode = ep;
@@ -3004,16 +3714,46 @@ async function startAnimePlayback(anime, epNum = 1, existingMapping = null) {
   p.attemptedIndices = new Set();
   p.torrentId = null;
   p.segments = [];
+  p.segmentsRenderedForDur = 0;
+  p.lastActiveSegKey = null;
   p.extSubs = [];
   p.activeExtSubUrl = null;
+  p.upNextDismissed = false;
   p.errorText = null;
   p.prebufferPct = 0;
-  p.loadingText = `Finding fastest ${state.settings.preferDub ? "Dub" : "Sub"} source…`;
+  p.loadStartedAt = Date.now();
+  p.stallStartedAt = 0;
+  p.stallTimestamps = [];
+  p.lastStreamStats = null;
+  p.slowBufferActive = false;
+  p.slowBufferDismissed = false;
+  p.promotedDownloadKey = null;
+  p.tempSubMode = !!forceSubFallback;
+  p.lastContextKey = "";
+  const wantDub = state.settings.preferDub && !forceSubFallback;
+  p.loadingText = `Finding fastest ${wantDub ? "Dub" : "Sub"} source…`;
   p.loadingSub = "";
   p.mpv = { ...p.mpv, ready: false, position: 0, duration: 0, buffered: 0, eof: false, paused: false, buffering: true, speed: state.settings.defaultSpeed || 1.0 };
 
+  lastSlowBarKey = "";
+  $("slow-buffer-bar")?.classList.add("hidden");
+  renderSeekbarSegments();
   updateWatchOverlayUI();
   renderWatchDrawer();
+  syncSmtcMetadata();
+  syncSmtcPlayback("changing");
+
+  // Fetch AniSkip & OpenSubtitles for BOTH offline and online playback!
+  findAniSkipSegments(mapping.malId || anime.idMal, ep.number).then((segs) => {
+    if (state.player.sessionId === sid && state.player.anime?.id === anime.id && state.player.episode?.number === ep.number) {
+      p.segments = segs;
+      p.segmentsRenderedForDur = 0;
+      renderSeekbarSegments();
+    }
+  });
+  findAnimeSubtitles(anime, mapping, ep.number).then((subs) => {
+    if (state.player.sessionId === sid && state.player.anime?.id === anime.id && state.player.episode?.number === ep.number) p.extSubs = subs;
+  });
 
   const dlKey = `al${anime.id}_e${ep.number}`;
   const offline = await invoke("vault_get_completed", {
@@ -3030,21 +3770,13 @@ async function startAnimePlayback(anime, epNum = 1, existingMapping = null) {
   }
 
   p.offlinePath = null;
-  findAniSkipSegments(mapping.malId || anime.idMal, ep.number).then((segs) => {
-    if (state.player.anime?.id === anime.id && state.player.episode?.number === ep.number) {
-      p.segments = segs;
-      renderSeekbarSegments();
-    }
-  });
-  findAnimeSubtitles(anime, mapping, ep.number).then((subs) => {
-    if (state.player.anime?.id === anime.id && state.player.episode?.number === ep.number) p.extSubs = subs;
-  });
 
   try {
-    const sources = await findAnimeSources(anime, mapping, ep.number, state.settings.preferDub, state.settings.preferredQuality);
+    const sources = await findAnimeSources(anime, mapping, ep.number, wantDub, state.settings.preferredQuality);
     if (p.sessionId !== sid || !p.active || p.anime?.id !== anime.id || p.episode?.number !== ep.number) return;
     p.sources = sources;
-    if (sources.some((s) => streamIsDub(s))) {
+    const hasDubSource = sources.some((s) => streamIsDub(s));
+    if (hasDubSource) {
       anime.hasEnglishDub = true;
       saveStore("knownDubIds", recordKnownDub(anime.id));
     }
@@ -3053,7 +3785,52 @@ async function startAnimePlayback(anime, epNum = 1, existingMapping = null) {
       updateWatchOverlayUI();
       return;
     }
-    const mem = state.sourceMemory[`${anime.id}:${state.settings.preferDub ? "dub" : "sub"}`];
+
+    // Undubbed episode handling when user prefers English Dub!
+    if (wantDub && !hasDubSource) {
+      if (state.settings.autoFallbackSub) {
+        p.tempSubMode = true;
+        toast(`Episode ${ep.number} isn't dubbed yet. Playing Japanese (Sub).`);
+      } else {
+        const dubInfo = getDubScheduleInfo(anime, state.dubSchedule);
+        const etaLine = (dubInfo?.nextDubEpisode === ep.number && dubInfo?.nextDubAiringAt > Math.floor(Date.now() / 1000))
+          ? `<div style="margin-top:6px;color:var(--teal);font-weight:700;font-size:12.5px">Expected English Dub in ${fmtCountdown(dubInfo.nextDubAiringAt)}</div>`
+          : "";
+        p.loadingText = `Episode ${ep.number} isn't dubbed yet`;
+        p.loadingSub = "Choose how you'd like to continue.";
+        updateWatchOverlayUI();
+        openModal({
+          title: `Episode ${ep.number} Isn't Dubbed Yet`,
+          html: `
+            <p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.5">
+              No English Dub source is available for <b>${esc(anime.title)} · Episode ${ep.number}</b> yet. Would you like to watch this episode in Japanese with English subtitles?
+            </p>
+            ${etaLine}
+          `,
+          actions: [
+            {
+              label: "Go Back",
+              cls: "btn-ghost",
+              onClick: () => { closeModal(); closePlayer(); },
+            },
+            {
+              label: "Watch in Japanese (Sub)",
+              cls: "btn-primary",
+              onClick: () => {
+                closeModal();
+                if (state.player.sessionId !== sid || !state.player.active) return;
+                p.tempSubMode = true;
+                openSourceAtIndex(0);
+              },
+            },
+          ],
+          blockBackdrop: true,
+        });
+        return;
+      }
+    }
+
+    const mem = state.sourceMemory[`${anime.id}:${wantDub && hasDubSource ? "dub" : "sub"}`];
     let startIdx = 0;
     if (mem?.infoHash) {
       const i = sources.findIndex((s) => s.infoHash && s.infoHash.toLowerCase() === mem.infoHash);
@@ -3076,10 +3853,17 @@ async function openSourceAtIndex(idx, userPicked = false) {
   p.attemptedIndices.add(idx);
   p.errorText = null;
   p.prebufferPct = 5;
+  p.loadStartedAt = Date.now();
+  p.stallStartedAt = 0;
+  p.stallTimestamps = [];
+  p.lastStreamStats = null;
+  p.slowBufferActive = false;
+  p.slowBufferDismissed = false;
+  updateSlowBufferUI();
   if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
 
   if (userPicked && p.anime) {
-    state.sourceMemory[`${p.anime.id}:${state.settings.preferDub ? "dub" : "sub"}`] = {
+    state.sourceMemory[`${p.anime.id}:${state.settings.preferDub && !p.tempSubMode ? "dub" : "sub"}`] = {
       infoHash: src.infoHash ? src.infoHash.toLowerCase() : null,
       quality: streamQuality(src) || null,
     };
@@ -3088,10 +3872,14 @@ async function openSourceAtIndex(idx, userPicked = false) {
 
   try {
     if (src.url && src.url.startsWith("https://")) {
-      p.loadingText = "Starting playback…";
+      p.loadingText = `Starting Episode ${p.episode?.number || ""}…`;
       p.loadingSub = "";
       updateWatchOverlayUI();
       await loadIntoMpv(src.url, sid);
+      if (Array.isArray(src.subtitles) && src.subtitles.length && p.sessionId === sid && p.active) {
+        p.extSubs = [...src.subtitles, ...(p.extSubs || [])];
+        invoke("mpv_add_external_sub", { url: src.subtitles[0].url }).catch(() => {});
+      }
     } else {
       const magnet = streamMagnet(src);
       if (!magnet) throw new Error("This source isn't available right now.");
@@ -3110,21 +3898,32 @@ async function openSourceAtIndex(idx, userPicked = false) {
         return;
       }
       p.torrentId = info.torrentId;
-      p.loadingText = "Preparing playback…";
-      p.loadingSub = "";
+      p.loadingText = `Buffering Episode ${p.episode?.number || ""}`;
+      p.loadingSub = "Finding peers…";
       updateWatchOverlayUI();
       p.statsInterval = setInterval(async () => {
         if (p.sessionId !== sid || !p.active || p.torrentId == null) return;
         const st = await invoke("torrent_stream_stats", { torrentId: p.torrentId }).catch(() => null);
-        if (st && !p.mpv.ready && p.sessionId === sid && p.active) {
+        if (!st || p.sessionId !== sid || !p.active) return;
+        const speedBps = Math.max(0, Math.round((st.downloadSpeedMbps || 0) * 1024 * 1024));
+        p.lastStreamStats = { speedBps, peers: st.peers || 0, percent: st.percent || 0 };
+        if (!p.mpv.ready) {
           p.prebufferPct = Math.min(99, Math.round(st.percent || 0));
-          p.loadingText = p.prebufferPct > 0 ? `Buffering… ${p.prebufferPct}%` : "Preparing playback…";
-          p.loadingSub = "";
+          // Single clean speed display: line 1 = episode & %, line 2 = speed & peers ONCE!
+          p.loadingText = p.prebufferPct > 0
+            ? `Buffering Episode ${p.episode?.number || ""} (${p.prebufferPct}%)`
+            : `Buffering Episode ${p.episode?.number || ""}…`;
+          const subBits = [
+            speedBps > 0 ? `${fmtBytes(speedBps)}/s` : null,
+            st.peers > 0 ? `${st.peers} ${st.peers === 1 ? "peer" : "peers"}` : null,
+          ].filter(Boolean);
+          p.loadingSub = subBits.join(" · ") || "Connecting to peers…";
           $("video-status-text").textContent = p.loadingText;
-          $("video-status-sub").textContent = "";
+          $("video-status-sub").textContent = p.loadingSub;
           $("video-prebuffer-wrap").classList.remove("hidden");
           $("video-prebuffer-fill").style.width = `${p.prebufferPct}%`;
         }
+        evaluateSlowBuffering();
       }, 1000);
       await loadIntoMpv(info.streamUrl, sid);
     }
@@ -3164,6 +3963,9 @@ async function loadIntoMpv(urlOrPath, sid = state.player.sessionId) {
 
 async function closePlayer() {
   const p = state.player;
+  if (p.active && p.mpv?.ready && p.mpv.duration > 5 && p.mpv.position > 1) {
+    recordPlaybackProgress(p.mpv.position, p.mpv.duration, true);
+  }
   p.sessionId = (p.sessionId || 0) + 1;
   if (p.clip?.exporting) invoke("mpv_cancel_clip").catch(() => {});
   closeClipStudio();
@@ -3173,10 +3975,16 @@ async function closePlayer() {
   if (p.fsHideTimer) { clearTimeout(p.fsHideTimer); p.fsHideTimer = null; }
   p.active = false;
   p.minimized = false;
+  p.slowBufferActive = false;
+  p.slowBufferDismissed = false;
+  lastSlowBarKey = "";
+  $("slow-buffer-bar")?.classList.add("hidden");
   if (p.pip) { p.pip = false; setPipHudVisible(false); await invoke("mpv_set_pip", { enabled: false, title: null }).catch(() => {}); }
-  if (p.fullscreen) { p.fullscreen = false; setFsHudVisible(false); }
+  if (p.fullscreen) { p.fullscreen = false; invoke("mpv_set_fullscreen_flag", { fullscreen: false }).catch(() => {}); setFsHudVisible(false); }
+  syncSmtcPlayback("closed");
   await invoke("mpv_stop").catch(() => {});
   await invoke("torrent_stop_stream").catch(() => {});
+  updatePersistentProgressBar();
   updateWatchOverlayUI();
   syncMpvRect(true);
 }
@@ -3192,6 +4000,8 @@ async function minimizePlayer(mini) {
   if (!mini && p.pip) await togglePip(false);
   if (mini && p.fullscreen) await toggleFullscreen(false);
   p.minimized = mini;
+  updatePersistentProgressBar();
+  updateSlowBufferUI();
   updateWatchOverlayUI();
   requestAnimationFrame(() => syncMpvRect(true));
 }
@@ -3249,6 +4059,7 @@ function buildPipHudPayload() {
     duration: s.duration || 0,
     buffered: s.buffered || 0,
     paused: !!s.paused,
+    buffering: !!s.buffering,
     volume: s.volume ?? 100,
     muted: !!s.muted,
   };
@@ -3276,6 +4087,7 @@ function buildFsHudPayload() {
     ? (seg.type === "op" ? "Skip Intro" : seg.type === "ed" ? "Skip Ending" : "Skip")
     : null;
   const upNextLabel = (p.nextCountdown != null && nextEp) ? `Play E${nextEp.number} (${p.nextCountdown}s)` : null;
+  const slowInfo = computeSlowBufferMessage();
   return {
     title: p.anime?.title || "",
     subtitle: p.episode ? `Episode ${p.episode.number} · ${p.episode.title}` : (p.anime?.format || ""),
@@ -3283,6 +4095,7 @@ function buildFsHudPayload() {
     duration: s.duration || 0,
     buffered: s.buffered || 0,
     paused: !!s.paused,
+    buffering: !!s.buffering,
     ready: !!s.ready,
     volume: s.volume ?? 100,
     muted: !!s.muted,
@@ -3291,6 +4104,9 @@ function buildFsHudPayload() {
     segments: p.segments || [],
     activeSkipLabel,
     upNextLabel,
+    slowBufferMsg: slowInfo?.msg || null,
+    slowOfflineReady: !!slowInfo?.offlineReady,
+    slowDownloading: !!slowInfo?.downloading,
   };
 }
 
@@ -3328,10 +4144,13 @@ async function toggleFullscreen(force) {
   const next = typeof force === "boolean" ? force : !p.fullscreen;
   if (next && p.clip) return;
   p.fullscreen = next;
+  invoke("mpv_set_fullscreen_flag", { fullscreen: next }).catch(() => {});
   if (!next) {
     if (p.fsHideTimer) { clearTimeout(p.fsHideTimer); p.fsHideTimer = null; }
     setFsHudVisible(false);
   }
+  updatePersistentProgressBar();
+  updateSlowBufferUI();
   updateWatchOverlayUI();
   setTimeout(() => {
     syncMpvRect(true);
@@ -3356,45 +4175,115 @@ function handleMpvStateUpdate(snap) {
   const p = state.player;
   if (!p.active) return;
   const wasReady = p.mpv.ready;
+  const wasPaused = p.mpv.paused;
   p.mpv = snap;
+
+  // Auto-failover if libmpv reports a playback error!
+  if (snap.error && !p.errorText) {
+    if (!p.offlinePath && p.attemptedIndices.size < 4) {
+      const nextIdx = p.sources.findIndex((_, i) => !p.attemptedIndices.has(i));
+      if (nextIdx >= 0) {
+        p.loadingText = "Stream interrupted, switching source…";
+        p.loadingSub = "";
+        updateWatchOverlayUI();
+        openSourceAtIndex(nextIdx);
+        return;
+      }
+    }
+    p.errorText = snap.error;
+    updateWatchOverlayUI();
+    return;
+  }
 
   if (snap.ready && !wasReady) {
     p.loadingText = "";
     p.errorText = null;
+    p.stallStartedAt = 0;
+    if (!getPromotedDownload()) {
+      p.slowBufferActive = false;
+      updateSlowBufferUI();
+    }
     updateWatchOverlayUI();
+    updatePersistentProgressBar();
     showOpeningAdvisory(p.anime);
-    // Auto-select preferred audio language on dual-audio MKVs!
+    // Auto-select preferred audio language on dual-audio MKVs (respecting tempSubMode!)
     const tracks = snap.audioTracks || [];
+    const wantDubNow = state.settings.preferDub && !p.tempSubMode;
     if (tracks.length >= 2) {
-      const want = state.settings.preferDub ? /^en/i : /^(ja|jp)/i;
+      const want = wantDubNow ? /^en/i : /^(ja|jp)/i;
       const match = tracks.find((t) => want.test(t.lang || "") || want.test(t.title || ""));
       if (match && !match.selected) invoke("mpv_set_audio_track", { id: match.id }).catch(() => {});
+    }
+    if (p.tempSubMode) {
+      const subs = snap.subTracks || [];
+      const engSub = subs.find((t) => /^en/i.test(t.lang || "") || /eng/i.test(t.title || ""));
+      if (engSub && !engSub.selected) invoke("mpv_set_sub_track", { id: engSub.id }).catch(() => {});
     }
     syncMpvRect(true);
     if (p.fullscreen) pulseFullscreenDeck();
   }
 
-  const durText = p.showRemaining && snap.duration > 0
-    ? `-${fmtTime(Math.max(0, snap.duration - snap.position))}`
-    : fmtTime(snap.duration);
-  $("time-combined").textContent = `${fmtTime(snap.position)} / ${durText}`;
+  if (snap.duration > 0 && p.segments.length && p.segmentsRenderedForDur !== Math.round(snap.duration)) {
+    p.segmentsRenderedForDur = Math.round(snap.duration);
+    renderSeekbarSegments();
+  }
 
-  const pct = snap.duration > 0 ? Math.min(100, (snap.position / snap.duration) * 100) : 0;
-  const bufPct = snap.duration > 0 ? Math.min(100, (snap.buffered / snap.duration) * 100) : 0;
-  $("seekbar-progress").style.width = `${pct}%`;
-  $("seekbar-buffered").style.width = `${bufPct}%`;
-  $("seekbar-thumb").style.left = `${pct}%`;
-  $("mini-progress-bar").style.width = `${pct}%`;
-  $("fullscreen-thin-buf").style.width = `${bufPct}%`;
-  $("fullscreen-thin-fill").style.width = `${pct}%`;
+  syncSmtcPlayback();
+  evaluateSlowBuffering();
+  if (!snap.eof && p.upNextDismissed && snap.duration > 10 && snap.position < snap.duration - 5) {
+    p.upNextDismissed = false;
+  }
+
+  if (!p.scrubbing) {
+    const durText = p.showRemaining && snap.duration > 0
+      ? `-${fmtTime(Math.max(0, snap.duration - snap.position))}`
+      : fmtTime(snap.duration);
+    $("time-combined").textContent = `${fmtTime(snap.position)} / ${durText}`;
+
+    const pct = snap.duration > 0 ? Math.min(100, (snap.position / snap.duration) * 100) : 0;
+    const bufPct = snap.duration > 0 ? Math.min(100, (snap.buffered / snap.duration) * 100) : 0;
+    $("seekbar-progress").style.width = `${pct}%`;
+    $("seekbar-buffered").style.width = `${bufPct}%`;
+    $("seekbar-thumb").style.left = `${pct}%`;
+    $("mini-progress-bar").style.width = `${pct}%`;
+    $("fullscreen-thin-buf").style.width = `${bufPct}%`;
+    $("fullscreen-thin-fill").style.width = `${pct}%`;
+  }
 
   const playSvg = snap.paused ? ICONS.play : ICONS.pause;
-  $("ic-play-pause").innerHTML = playSvg;
-  $("mini-play-icon").innerHTML = playSvg;
-  const isMiniBuf = !snap.ready || !!snap.buffering;
+  if ($("ic-play-pause").dataset.st !== String(!!snap.paused)) {
+    $("ic-play-pause").dataset.st = String(!!snap.paused);
+    $("ic-play-pause").innerHTML = playSvg;
+    $("mini-play-icon").innerHTML = playSvg;
+  }
+  const showTheaterBuf = Boolean(snap.ready && snap.buffering && !snap.paused);
+  $("player-play-spinner")?.classList.toggle("hidden", !showTheaterBuf);
+  $("ic-play-pause")?.classList.toggle("hidden", showTheaterBuf);
+
+  const isMiniBuf = !snap.ready || (!!snap.buffering && !snap.paused);
   $("mini-buf-spinner").classList.toggle("hidden", !isMiniBuf);
   $("mini-play-icon").classList.toggle("hidden", isMiniBuf);
-  $("ic-volume").innerHTML = (snap.muted || snap.volume === 0) ? ICONS.volumeOff : ICONS.volumeUp;
+  const mutedKey = String(Boolean(snap.muted || snap.volume === 0));
+  if ($("ic-volume").dataset.st !== mutedKey) {
+    $("ic-volume").dataset.st = mutedKey;
+    $("ic-volume").innerHTML = (snap.muted || snap.volume === 0) ? ICONS.volumeOff : ICONS.volumeUp;
+  }
+  if (document.activeElement !== $("volume-slider")) {
+    $("volume-slider").value = String(Math.round(snap.muted ? 0 : (snap.volume ?? 100)));
+  }
+
+  // Wake fullscreen HUD once when entering an AniSkip OP/ED segment
+  const activeSeg = (p.segments || []).find((s) => snap.position >= s.start && snap.position < s.end);
+  const segKey = activeSeg ? `${activeSeg.type}:${Math.round(activeSeg.start)}` : null;
+  if (segKey && segKey !== p.lastActiveSegKey && p.fullscreen && !p.fsHudVisible) {
+    pulseFullscreenDeck();
+  }
+  p.lastActiveSegKey = segKey;
+
+  // Reset _skipped flag if user seeked back before a segment
+  for (const seg of p.segments || []) {
+    if (seg._skipped && snap.position < seg.start - 2) seg._skipped = false;
+  }
 
   updateContextBanner();
   if (p.clip) updateClipStudioPlayhead(snap);
@@ -3406,16 +4295,18 @@ function handleMpvStateUpdate(snap) {
     if (op && !op._skipped) { op._skipped = true; invoke("mpv_seek", { seconds: op.end }).catch(() => {}); }
   }
 
-  if (snap.ready && snap.duration > 5 && snap.position > 1) recordPlaybackProgress(snap.position, snap.duration);
+  if (snap.ready && snap.duration > 5 && snap.position > 1) {
+    const justPaused = snap.paused && !wasPaused;
+    recordPlaybackProgress(snap.position, snap.duration, justPaused || snap.eof);
+  }
 
-  if (snap.eof && state.settings.autoplay && p.nextCountdown == null) {
+  if (snap.eof && state.settings.autoplay && p.nextCountdown == null && !p.upNextDismissed) {
     const nextEp = getAdjacentEpisode(1);
     if (nextEp) {
       p.nextCountdown = 8;
       updateContextBanner();
-  if (p.clip) updateClipStudioPlayhead(snap);
-  if (p.fullscreen && p.fsHudVisible) emitFsHudState();
-  if (p.pip && p.pipHudVisible) emitPipHudState();
+      if (p.fullscreen) pulseFullscreenDeck();
+      if (p.pip && p.pipHudVisible) emitPipHudState();
       p.nextTimer = setInterval(() => {
         if (!p.active || p.nextCountdown == null) { clearNextCountdown(); return; }
         p.nextCountdown--;
@@ -3430,27 +4321,30 @@ function handleMpvStateUpdate(snap) {
 }
 
 let lastPersistAt = 0;
-function recordPlaybackProgress(posSec, durSec) {
+function recordPlaybackProgress(posSec, durSec, forceFlush = false) {
   const p = state.player;
+  if (!p.anime || !p.episode) return;
   if (state.settings.doNotTrackNsfw && p.anime?.isAdult) return;
   if (!state.settings.reportProgress && !state.settings.rememberPosition) return;
   const now = Date.now();
-  const completed = posSec >= durSec * (state.settings.completionPct / 100);
-  if (!completed && now - lastPersistAt < 4000) return;
-  lastPersistAt = now;
-
   const pk = progressKey(p.anime.id, p.episode.number);
   const prev = state.progress[pk];
   const wasCompleted = !!prev?.completed;
+  const completed = posSec >= durSec * (state.settings.completionPct / 100);
+  const newlyCompleted = completed && !wasCompleted;
+  if (!forceFlush && !newlyCompleted && now - lastPersistAt < 4000) return;
+  lastPersistAt = now;
+
   state.progress[pk] = {
     animeId: p.anime.id, epNum: p.episode.number, position: posSec, duration: durSec,
     completed: state.settings.reportProgress ? (wasCompleted || completed) : wasCompleted,
-    updatedAt: now, anime: p.anime,
+    updatedAt: now, anime: leanAnimeForProgress(p.anime),
   };
-  if (state.settings.reportProgress && completed && !wasCompleted && activeToken()) {
+  if (state.settings.reportProgress && newlyCompleted && activeToken()) {
     const status = p.anime.episodesCount && p.episode.number >= p.anime.episodesCount ? "COMPLETED" : "CURRENT";
     saveAniListEntry(p.anime.id, { status, progress: p.episode.number }, activeToken()).catch(() => {});
     invalidateUserListsDiskCache(activeUser()?.id);
+    invalidateDetailDiskCache(p.anime.id);
     state.userLists = null;
   }
   saveStore("progress", state.progress);
@@ -3512,37 +4406,58 @@ function updateWatchOverlayUI() {
 function updateContextBanner() {
   const p = state.player;
   const banner = $("player-context-banner");
-  if (!p.active || p.minimized) { banner.classList.add("hidden"); return; }
+  if (!p.active || p.minimized) {
+    if (p.lastContextKey !== "") {
+      p.lastContextKey = "";
+      banner.classList.add("hidden");
+    }
+    return;
+  }
 
   const nextEp = getAdjacentEpisode(1);
   if (p.nextCountdown != null && nextEp) {
-    banner.classList.remove("hidden");
-    banner.innerHTML = `
-      <div class="upnext-card">
-        <div style="min-width:0">
-          <div class="upnext-title">Up Next · Episode ${nextEp.number}</div>
-          <div class="upnext-sub">${esc(nextEp.title)} · Starting in ${p.nextCountdown}s</div>
+    const key = `upnext:${nextEp.number}`;
+    if (p.lastContextKey !== key) {
+      p.lastContextKey = key;
+      banner.classList.remove("hidden");
+      banner.innerHTML = `
+        <div class="upnext-card">
+          <div style="min-width:0">
+            <div class="upnext-title">Up Next · Episode ${nextEp.number}</div>
+            <div class="upnext-sub" id="ctx-next-sub">${esc(nextEp.title)} · Starting in ${p.nextCountdown}s</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+            <button class="btn-primary btn-sm" id="ctx-play-next">${svgIcon("play", 15)}<span>Play Now</span></button>
+            <button class="icon-muted-btn" id="ctx-cancel-next" title="Dismiss">${svgIcon("close", 18)}</button>
+          </div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-          <button class="btn-primary btn-sm" id="ctx-play-next">${svgIcon("play", 15)}<span>Play Now</span></button>
-          <button class="icon-muted-btn" id="ctx-cancel-next" title="Dismiss">${svgIcon("close", 18)}</button>
-        </div>
-      </div>
-    `;
-    banner.querySelector("#ctx-play-next").addEventListener("click", () => { clearNextCountdown(); startAnimePlayback(p.anime, nextEp.number, p.mapping); });
-    banner.querySelector("#ctx-cancel-next").addEventListener("click", () => { clearNextCountdown(); updateContextBanner(); });
+      `;
+      banner.querySelector("#ctx-play-next").addEventListener("click", () => { clearNextCountdown(); startAnimePlayback(p.anime, nextEp.number, p.mapping); });
+      banner.querySelector("#ctx-cancel-next").addEventListener("click", () => { p.upNextDismissed = true; clearNextCountdown(); updateContextBanner(); });
+    } else {
+      const subEl = banner.querySelector("#ctx-next-sub");
+      if (subEl) subEl.textContent = `${nextEp.title} · Starting in ${p.nextCountdown}s`;
+    }
     return;
   }
 
   const seg = p.segments.find((s) => p.mpv.position >= s.start && p.mpv.position < s.end);
   if (seg) {
     const label = seg.type === "op" ? "SKIP INTRO" : seg.type === "ed" ? "SKIP ENDING" : String(seg.action || "SKIP").toUpperCase();
-    banner.classList.remove("hidden");
-    banner.innerHTML = `<button class="skip-white-btn" id="ctx-skip-seg">${svgIcon("skipNext", 18)}<span>${esc(label)}</span></button>`;
-    banner.querySelector("#ctx-skip-seg").addEventListener("click", () => invoke("mpv_seek", { seconds: seg.end }).catch(() => {}));
+    const key = `seg:${seg.type}:${Math.round(seg.start)}:${Math.round(seg.end)}`;
+    if (p.lastContextKey !== key) {
+      p.lastContextKey = key;
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<button class="skip-white-btn" id="ctx-skip-seg">${svgIcon("skipNext", 18)}<span>${esc(label)}</span></button>`;
+      banner.querySelector("#ctx-skip-seg").addEventListener("click", () => invoke("mpv_seek", { seconds: seg.end }).catch(() => {}));
+    }
     return;
   }
-  banner.classList.add("hidden");
+
+  if (p.lastContextKey !== "") {
+    p.lastContextKey = "";
+    banner.classList.add("hidden");
+  }
 }
 
 function renderSeekbarSegments() {
@@ -3599,19 +4514,21 @@ function renderWatchDrawer() {
   for (const ep of (p.mapping?.episodes || [])) {
     const isNow = p.episode?.number === ep.number;
     const isWatched = ep.number <= watchedUpTo || !!state.progress[progressKey(p.anime.id, ep.number)]?.completed;
+    const isSaved = state.downloads.some((d) => d.key === `al${p.anime.id}_e${ep.number}` && d.state === "COMPLETE");
     const row = document.createElement("div");
     row.className = `drawer-ep ${isNow ? "now" : ""}`;
-    const metaBits = [ep.runtime ? `${ep.runtime}m` : null, isWatched ? "Watched" : null].filter(Boolean).join(" · ");
+    const metaBits = [ep.runtime ? `${ep.runtime}m` : null, isSaved ? "Offline" : null, isWatched ? "Watched" : null].filter(Boolean).join(" · ");
     row.innerHTML = `
       <div class="drawer-ep-top">
         <div class="drawer-ep-thumb">
           <img src="${esc(ep.thumbnail || p.anime.banner || p.anime.poster || "")}" loading="lazy" alt="" />
           <span class="drawer-ep-num">E${ep.number}</span>
           ${isNow ? `<span class="drawer-ep-badge">NOW</span>` : ""}
+          ${isSaved ? `<span class="drawer-dl-badge">DL</span>` : ""}
         </div>
         <div style="flex:1;min-width:0">
           <div style="font-size:13px;font-weight:700;line-height:1.35;color:${isNow ? "var(--accent)" : "#fff"}">${ep.number}. ${esc(ep.title)}</div>
-          ${metaBits ? `<div style="font-size:11.5px;color:${isWatched ? "var(--teal)" : "var(--muted)"};margin-top:3px;font-weight:${isWatched ? "700" : "500"}">${esc(metaBits)}</div>` : ""}
+          ${metaBits ? `<div style="font-size:11.5px;color:${isWatched || isSaved ? "var(--teal)" : "var(--muted)"};margin-top:3px;font-weight:${isWatched || isSaved ? "700" : "500"}">${esc(metaBits)}</div>` : ""}
         </div>
         ${isNow
           ? `<span style="color:var(--accent);display:inline-flex;flex-shrink:0">${svgIcon("graphicEq", 20)}</span>`
@@ -3622,13 +4539,18 @@ function renderWatchDrawer() {
     row.addEventListener("click", () => { if (!isNow) startAnimePlayback(p.anime, ep.number, p.mapping); });
     host.appendChild(row);
   }
+  requestAnimationFrame(() => {
+    host.querySelector(".drawer-ep.now")?.scrollIntoView({ block: "nearest" });
+  });
 }
 
 // ============================================================================
 // Unified Right-Side Slide-In Playback Settings Sheet + Modals
 // ============================================================================
-function openModal({ title, html, actions = [], onMount = null }) {
+let activeModalBlocksBackdrop = false;
+function openModal({ title, html, actions = [], onMount = null, blockBackdrop = false }) {
   if (state.player.fullscreen) setFsHudVisible(false);
+  activeModalBlocksBackdrop = !!blockBackdrop;
   const root = $("modal-root");
   root.classList.remove("hidden");
   root.innerHTML = `
@@ -3639,12 +4561,13 @@ function openModal({ title, html, actions = [], onMount = null }) {
     </div>
   `;
   actions.forEach((a, i) => root.querySelector(`[data-act="${i}"]`)?.addEventListener("click", a.onClick));
-  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  root.onclick = (e) => { if (e.target === root && !activeModalBlocksBackdrop) closeModal(); };
   if (onMount) onMount(root);
   syncMpvRect(true);
 }
 
 function closeModal() {
+  activeModalBlocksBackdrop = false;
   $("modal-root").classList.add("hidden");
   $("modal-root").innerHTML = "";
   syncMpvRect(true);
@@ -4027,7 +4950,7 @@ function openPlayerSheet(focusSection = null) {
         ` : ""}
         <div class="sheet-section" id="ps-sec-speed">
           <div class="sheet-sec-label">Playback Speed</div>
-          <div class="choice-grid">${[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((p.mpv.speed || s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-ps-sp="${sp}">${sp}×</button>`).join("")}</div>
+          <div class="choice-grid">${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((p.mpv.speed || s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-ps-sp="${sp}">${sp}×</button>`).join("")}</div>
         </div>
 
         <div class="sheet-section" id="ps-sec-fit">
@@ -4126,16 +5049,16 @@ function openPlayerSheet(focusSection = null) {
     s.defaultSpeed = sp; saveStore("settings", s);
     p.mpv.speed = sp;
     invoke("mpv_set_speed", { speed: sp }).catch(() => {});
-    openPlayerSheet();
+    root.querySelectorAll("[data-ps-sp]").forEach((x) => x.classList.toggle("active", Math.abs(parseFloat(x.dataset.psSp) - sp) < 0.05));
   }));
   root.querySelectorAll("[data-ps-fit]").forEach((b) => b.addEventListener("click", () => {
     s.videoFit = b.dataset.psFit; saveStore("settings", s);
     invoke("mpv_set_video_fit", { mode: s.videoFit }).catch(() => {});
-    openPlayerSheet();
+    root.querySelectorAll("[data-ps-fit]").forEach((x) => x.classList.toggle("soft-active", x.dataset.psFit === s.videoFit));
   }));
   root.querySelector("#ps-auto").addEventListener("change", (e) => { s.autoplay = e.target.checked; saveStore("settings", s); });
   root.querySelector("#ps-skip").addEventListener("change", (e) => { s.autoSkipOp = e.target.checked; saveStore("settings", s); });
-  root.querySelector("#ps-prog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); });
+  root.querySelector("#ps-prog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); updatePersistentProgressBar(); });
   root.querySelectorAll("[data-ps-aid]").forEach((b) => b.addEventListener("click", () => {
     const id = parseInt(b.dataset.psAid, 10);
     for (const t of p.mpv.audioTracks || []) t.selected = (t.id === id);
@@ -4145,7 +5068,7 @@ function openPlayerSheet(focusSection = null) {
   root.querySelectorAll("[data-ps-ssz]").forEach((b) => b.addEventListener("click", () => {
     s.subScale = parseFloat(b.dataset.psSsz); saveStore("settings", s);
     invoke("mpv_set_sub_style", { scale: s.subScale, blackFill: s.subBlackFill }).catch(() => {});
-    openPlayerSheet("subs");
+    root.querySelectorAll("[data-ps-ssz]").forEach((x) => x.classList.toggle("active", Math.abs(parseFloat(x.dataset.psSsz) - s.subScale) < 0.05));
   }));
   root.querySelector("#ps-subbg").addEventListener("change", (e) => {
     s.subBlackFill = e.target.checked; saveStore("settings", s);
@@ -4208,13 +5131,12 @@ function handlePhoneBack() {
   const openSort = document.querySelector(".sort-menu:not(.hidden)");
   if (openSort) { openSort.classList.add("hidden"); return; }
   if (!$("player-sheet-root").classList.contains("hidden")) { closePlayerSheet(); return; }
-  if (!$("modal-root").classList.contains("hidden")) { closeModal(); return; }
+  if (!$("modal-root").classList.contains("hidden")) { if (!activeModalBlocksBackdrop) closeModal(); return; }
   if (state.player.clip) { if (!state.player.clip.exporting) closeClipStudio(); return; }
   if (state.player.active && state.player.pip) { togglePip(false); return; }
   if (state.player.active && state.player.fullscreen) { toggleFullscreen(false); return; }
-  if (state.player.active && !state.player.minimized) { closePlayer(); return; }
+  if (state.player.active && !state.player.minimized) { minimizePlayer(true); return; }
   if (state.detailStack.length > 0) { navigateBack(); return; }
-  if (state.player.active && state.player.minimized) { closePlayer(); return; }
   if (state.tab !== "home") { state.tab = "home"; renderCurrentView(); }
 }
 
@@ -4245,20 +5167,31 @@ function installAndroidInertiaScroll() {
 
   const stopFling = () => { if (flingRaf) { cancelAnimationFrame(flingRaf); flingRaf = 0; } };
 
-  const findScrollable = (startNode, axis) => {
+  const findScrollable = (startNode, axis, delta = 0) => {
     let el = startNode && startNode.nodeType === 1 ? startNode : startNode?.parentElement;
+    let fallback = null;
     while (el && el !== document.body && el !== document.documentElement) {
       const st = getComputedStyle(el);
-      if (axis === "y" && /(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 2) return el;
-      if (axis === "x" && /(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 2) return el;
+      if (axis === "y" && /(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 2) {
+        if (!fallback) fallback = el;
+        const canUp = delta < 0 && el.scrollTop > 0;
+        const canDown = delta > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+        if (delta === 0 || canUp || canDown) return el;
+      }
+      if (axis === "x" && /(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 2) {
+        if (!fallback) fallback = el;
+        const canLeft = delta < 0 && el.scrollLeft > 0;
+        const canRight = delta > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+        if (delta === 0 || canLeft || canRight) return el;
+      }
       el = el.parentElement;
     }
-    return null;
+    return fallback;
   };
 
   window.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest("input, textarea, select, option, .seekbar-track, .clip-range-bar, .volume-slider, .full-slider, [contenteditable='true']")) return;
+    if (e.target.closest("input, textarea, select, option, .activity-text, .seekbar-track, .clip-range-bar, .volume-slider, .full-slider, [contenteditable='true']")) return;
     stopFling();
     activeElY = findScrollable(e.target, "y");
     activeElX = findScrollable(e.target, "x");
@@ -4294,10 +5227,10 @@ function installAndroidInertiaScroll() {
     const dt = Math.max(4, now - lastT);
     if (dragAxis === "x" && activeElX) {
       activeElX.scrollLeft -= dx;
-      vx = vx * 0.4 + (-dx / dt) * 16 * 0.6;
+      vx = vx * 0.4 + (-dx / dt) * 16.67 * 0.6;
     } else if (dragAxis === "y" && activeElY) {
       activeElY.scrollTop -= dy;
-      vy = vy * 0.4 + (-dy / dt) * 16 * 0.6;
+      vy = vy * 0.4 + (-dy / dt) * 16.67 * 0.6;
     }
     lastX = e.clientX;
     lastY = e.clientY;
@@ -4313,15 +5246,20 @@ function installAndroidInertiaScroll() {
     const elY = activeElY;
     const axis = dragAxis;
     if (performance.now() - lastT > 110) { vx = 0; vy = 0; }
-    const step = () => {
+    let prevFrame = performance.now();
+    const step = (now) => {
+      const dt = Math.max(1, Math.min(48, now - prevFrame));
+      prevFrame = now;
+      const frameScale = dt / 16.67;
+      const decay = Math.pow(0.93, frameScale);
       let keep = false;
       if (axis === "x" && elX && Math.abs(vx) > 0.35) {
-        elX.scrollLeft += vx;
-        vx *= 0.93;
+        elX.scrollLeft += vx * frameScale;
+        vx *= decay;
         keep = true;
       } else if (axis === "y" && elY && Math.abs(vy) > 0.35) {
-        elY.scrollTop += vy;
-        vy *= 0.93;
+        elY.scrollTop += vy * frameScale;
+        vy *= decay;
         keep = true;
       }
       if (keep) flingRaf = requestAnimationFrame(step);
@@ -4333,6 +5271,7 @@ function installAndroidInertiaScroll() {
   };
   window.addEventListener("mouseup", finishDrag);
   window.addEventListener("mouseleave", finishDrag);
+  window.addEventListener("blur", () => { dragging = false; moved = false; stopFling(); });
 
   window.addEventListener("click", (e) => {
     if (performance.now() < suppressClickUntil) {
@@ -4341,46 +5280,59 @@ function installAndroidInertiaScroll() {
     }
   }, true);
 
-  // Smooth Android-style momentum wheel inertia (vertical + Shift/horizontal wheel for shelves!)
+  // Smooth dt-normalized 60/144Hz momentum wheel inertia (vertical + horizontal shelves)
   const wheelVelY = new WeakMap();
   const wheelRafY = new WeakMap();
+  const wheelTsY = new WeakMap();
   const wheelVelX = new WeakMap();
   const wheelRafX = new WeakMap();
+  const wheelTsX = new WeakMap();
+  const normWheelDelta = (raw, mode) => mode === 1 ? raw * 16 : mode === 2 ? raw * 600 : raw;
+
   window.addEventListener("wheel", (e) => {
     if (e.ctrlKey) return;
     const wantHoriz = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (wantHoriz) {
-      const scX = findScrollable(e.target, "x");
+      const raw = normWheelDelta(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, e.deltaMode);
+      const scX = findScrollable(e.target, "x", raw);
       if (!scX) return;
       e.preventDefault();
       stopFling();
-      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       const cur = (wheelVelX.get(scX) || 0) + raw * 0.42;
       wheelVelX.set(scX, Math.max(-110, Math.min(110, cur)));
       if (!wheelRafX.get(scX)) {
-        const tick = () => {
+        wheelTsX.set(scX, performance.now());
+        const tick = (now) => {
+          const dt = Math.max(1, Math.min(48, now - (wheelTsX.get(scX) || now)));
+          wheelTsX.set(scX, now);
+          const scale = dt / 16.67;
           const v = wheelVelX.get(scX) || 0;
           if (Math.abs(v) < 0.35) { wheelVelX.set(scX, 0); wheelRafX.delete(scX); return; }
-          scX.scrollLeft += v;
-          wheelVelX.set(scX, v * 0.87);
+          scX.scrollLeft += v * scale;
+          wheelVelX.set(scX, v * Math.pow(0.87, scale));
           wheelRafX.set(scX, requestAnimationFrame(tick));
         };
         wheelRafX.set(scX, requestAnimationFrame(tick));
       }
       return;
     }
-    const sc = findScrollable(e.target, "y");
+    const rawY = normWheelDelta(e.deltaY, e.deltaMode);
+    const sc = findScrollable(e.target, "y", rawY);
     if (!sc) return;
     e.preventDefault();
     stopFling();
-    const cur = (wheelVelY.get(sc) || 0) + e.deltaY * 0.34;
+    const cur = (wheelVelY.get(sc) || 0) + rawY * 0.34;
     wheelVelY.set(sc, Math.max(-95, Math.min(95, cur)));
     if (!wheelRafY.get(sc)) {
-      const tick = () => {
+      wheelTsY.set(sc, performance.now());
+      const tick = (now) => {
+        const dt = Math.max(1, Math.min(48, now - (wheelTsY.get(sc) || now)));
+        wheelTsY.set(sc, now);
+        const scale = dt / 16.67;
         const v = wheelVelY.get(sc) || 0;
         if (Math.abs(v) < 0.35) { wheelVelY.set(sc, 0); wheelRafY.delete(sc); return; }
-        sc.scrollTop += v;
-        wheelVelY.set(sc, v * 0.86);
+        sc.scrollTop += v * scale;
+        wheelVelY.set(sc, v * Math.pow(0.86, scale));
         wheelRafY.set(sc, requestAnimationFrame(tick));
       };
       wheelRafY.set(sc, requestAnimationFrame(tick));
@@ -4422,6 +5374,8 @@ async function init() {
     },
   });
   if (savedStore.settings) state.settings = { ...state.settings, ...savedStore.settings };
+  if (savedStore.lastSeenVersion) state.lastSeenVersion = savedStore.lastSeenVersion;
+  if (Array.isArray(savedStore.dismissedNotices)) state.dismissedNotices = savedStore.dismissedNotices;
   if (Array.isArray(savedStore.anilistAccounts)) state.anilistAccounts = savedStore.anilistAccounts;
   else if (savedStore.anilist?.token && savedStore.anilist?.user) {
     state.anilistAccounts = [{ id: savedStore.anilist.user.id, token: savedStore.anilist.token, user: savedStore.anilist.user }];
@@ -4429,9 +5383,10 @@ async function init() {
   }
   if (savedStore.activeAniListId !== undefined) state.activeAniListId = savedStore.activeAniListId;
 
-  await refreshDownloads();
-  setInterval(refreshDownloads, 4000);
+  await refreshDownloads(true);
+  await listen("vault:downloads-updated", (ev) => applyDownloadsSnapshot(ev.payload, false));
   if (activeToken()) setTimeout(() => ensureUserListsLoaded(), 900);
+  setTimeout(() => runStartupNotices(), 1100);
 
   $("btn-rail-logo").addEventListener("click", () => {
     state.tab = "home";
@@ -4481,7 +5436,7 @@ async function init() {
   $("volume-slider").addEventListener("input", (e) => invoke("mpv_set_volume", { volume: Number(e.target.value) }).catch(() => {}));
   $("btn-player-skip85").addEventListener("click", () => invoke("mpv_seek_relative", { deltaSeconds: 85 }).catch(() => {}));
   $("btn-player-opts").addEventListener("click", () => openPlayerSheet("speed"));
-  const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+  const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
   const stepSpeed = (delta) => {
     const cur = state.player.mpv.speed || 1.0;
     const idx = Math.max(0, speeds.findIndex((s) => Math.abs(s - cur) < 0.05));
@@ -4492,11 +5447,45 @@ async function init() {
     invoke("mpv_set_speed", { speed: next }).catch(() => {});
     toast(`Speed ${next}×`);
   };
+  const triggerSkipOr85 = () => {
+    const seg = (state.player.segments || []).find((x) => state.player.mpv.position >= x.start && state.player.mpv.position < x.end);
+    if (seg) invoke("mpv_seek", { seconds: seg.end }).catch(() => {});
+    else invoke("mpv_seek_relative", { deltaSeconds: 85 }).catch(() => {});
+  };
+  const handleMediaKeyAction = (act) => {
+    if (!state.player.active) return;
+    if (act === "toggle") {
+      if (state.player.clip) toggleClipStudioPreview();
+      else invoke("mpv_toggle_pause").catch(() => {});
+      if (state.player.fullscreen) pulseFullscreenDeck();
+    } else if (act === "play") {
+      invoke("mpv_set_pause", { paused: false }).catch(() => {});
+    } else if (act === "pause") {
+      invoke("mpv_set_pause", { paused: true }).catch(() => {});
+    } else if (act === "stop") {
+      closePlayer();
+    } else if (act === "next") {
+      clearNextCountdown();
+      const n = getAdjacentEpisode(1);
+      if (n) startAnimePlayback(state.player.anime, n.number, state.player.mapping);
+    } else if (act === "prev") {
+      const pr = getAdjacentEpisode(-1);
+      if (pr) startAnimePlayback(state.player.anime, pr.number, state.player.mapping);
+    } else if (act === "seek-fwd") {
+      invoke("mpv_seek_relative", { deltaSeconds: 10 }).catch(() => {});
+    } else if (act === "seek-back") {
+      invoke("mpv_seek_relative", { deltaSeconds: -10 }).catch(() => {});
+    }
+  };
   $("btn-player-drawer").addEventListener("click", () => { state.player.drawerOpen = !state.player.drawerOpen; updateWatchOverlayUI(); setTimeout(() => syncMpvRect(true), 30); });
   $("btn-player-clip").addEventListener("click", () => openClipStudioModal());
   $("btn-player-pip").addEventListener("click", () => togglePip());
   $("btn-player-fullscreen").addEventListener("click", () => { if (state.player.pip) togglePip(false).then(() => toggleFullscreen(true)); else toggleFullscreen(); });
-  $("btn-video-retry").addEventListener("click", () => openSourceAtIndex(state.player.sourceIdx));
+  $("btn-video-retry").addEventListener("click", () => {
+    const p = state.player;
+    if (p.sources.length) openSourceAtIndex(p.sourceIdx);
+    else if (p.anime && p.episode) startAnimePlayback(p.anime, p.episode.number, p.mapping);
+  });
   $("btn-video-pick-source").addEventListener("click", () => openPlayerSheet("sources"));
   $("btn-video-exit-fs")?.addEventListener("click", () => toggleFullscreen(false));
   $("video-status-layer")?.addEventListener("dblclick", (e) => {
@@ -4512,29 +5501,45 @@ async function init() {
 
   const track = $("seekbar-track");
   const preview = $("seekbar-preview");
-  const seekFromEvent = (e) => {
-    if (!state.player.mpv.duration) return;
+  const fracFromEvent = (e) => {
     const r = track.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    invoke("mpv_seek", { seconds: frac * state.player.mpv.duration }).catch(() => {});
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+  };
+  const paintLocalScrub = (frac) => {
+    const dur = state.player.mpv.duration || 0;
+    const pct = frac * 100;
+    $("seekbar-progress").style.width = `${pct}%`;
+    $("seekbar-thumb").style.left = `${pct}%`;
+    preview.textContent = fmtTime(frac * dur);
+    preview.style.left = `${Math.max(4, Math.min(96, pct))}%`;
+    preview.classList.remove("hidden");
+    const durText = state.player.showRemaining && dur > 0 ? `-${fmtTime(Math.max(0, dur - frac * dur))}` : fmtTime(dur);
+    $("time-combined").textContent = `${fmtTime(frac * dur)} / ${durText}`;
   };
   track.addEventListener("mousemove", (e) => {
     if (!state.player.mpv.duration) return;
-    const r = track.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const frac = fracFromEvent(e);
     preview.textContent = fmtTime(frac * state.player.mpv.duration);
-    preview.style.left = `${frac * 100}%`;
+    preview.style.left = `${Math.max(4, Math.min(96, frac * 100))}%`;
     preview.classList.remove("hidden");
   });
-  track.addEventListener("mouseleave", () => preview.classList.add("hidden"));
+  track.addEventListener("mouseleave", () => { if (!state.player.scrubbing) preview.classList.add("hidden"); });
   track.addEventListener("mousedown", (e) => {
+    if (!state.player.mpv.duration) return;
+    e.stopPropagation();
+    state.player.scrubbing = true;
     track.classList.add("scrubbing");
-    seekFromEvent(e);
-    const onMove = (ev) => seekFromEvent(ev);
-    const onUp = () => {
-      track.classList.remove("scrubbing");
+    paintLocalScrub(fracFromEvent(e));
+    const onMove = (ev) => paintLocalScrub(fracFromEvent(ev));
+    const onUp = (ev) => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      state.player.scrubbing = false;
+      track.classList.remove("scrubbing");
+      preview.classList.add("hidden");
+      const targetSec = fracFromEvent(ev) * (state.player.mpv.duration || 0);
+      invoke("mpv_seek", { seconds: targetSec }).catch(() => {});
+      if (state.player.mpv.duration > 5) recordPlaybackProgress(targetSec, state.player.mpv.duration, true);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -4547,6 +5552,7 @@ async function init() {
 
   let videoClickTimer = null;
   await listen("mpv:state", (ev) => handleMpvStateUpdate(ev.payload));
+  await listen("mpv:media-key", (ev) => handleMediaKeyAction(ev.payload));
   await listen("mpv:video-click", () => {
     if (!$("player-sheet-root").classList.contains("hidden")) {
       closePlayerSheet();
@@ -4600,6 +5606,19 @@ async function init() {
     if (act === "vol-up") { const v = Math.min(150, (state.player.mpv.volume || 100) + 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); return; }
     if (act === "vol-down") { const v = Math.max(0, (state.player.mpv.volume || 100) - 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); return; }
     if (act === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); return; }
+    if (act === "skip") { triggerSkipOr85(); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "toggle-subs") { openPlayerSheet("subs"); return; }
+    if (act === "next-ep") { handleMediaKeyAction("next"); return; }
+    if (act === "prev-ep") { handleMediaKeyAction("prev"); return; }
+    if (act === "speed-up") { stepSpeed(1); return; }
+    if (act === "speed-down") { stepSpeed(-1); return; }
+    if (typeof act === "string" && act.startsWith("seek-pct-")) {
+      const digit = parseInt(act.slice(9), 10);
+      if (Number.isFinite(digit) && state.player.mpv.duration > 0) {
+        invoke("mpv_seek", { seconds: (digit / 10) * state.player.mpv.duration }).catch(() => {});
+        if (state.player.fullscreen) pulseFullscreenDeck();
+      }
+    }
   });
   await listen("pip:action", (ev) => {
     const { type, value } = ev.payload || {};
@@ -4607,8 +5626,13 @@ async function init() {
     if (type === "hud-ready") { emitPipHudState(); return; }
     if (type === "hide-hud") { setPipHudVisible(false); return; }
     if (type === "toggle-pause") { invoke("mpv_toggle_pause").catch(() => {}); return; }
+    if (type === "media-play") { invoke("mpv_set_pause", { paused: false }).catch(() => {}); return; }
+    if (type === "media-pause") { invoke("mpv_set_pause", { paused: true }).catch(() => {}); return; }
+    if (type === "next") { handleMediaKeyAction("next"); return; }
+    if (type === "prev") { handleMediaKeyAction("prev"); return; }
     if (type === "seek" && typeof value === "number") { invoke("mpv_seek", { seconds: value }).catch(() => {}); return; }
     if (type === "seek-rel" && typeof value === "number") { invoke("mpv_seek_relative", { deltaSeconds: value }).catch(() => {}); return; }
+    if (type === "seek-pct" && typeof value === "number" && state.player.mpv.duration > 0) { invoke("mpv_seek", { seconds: value * state.player.mpv.duration }).catch(() => {}); return; }
     if (type === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); return; }
     if (type === "volume-delta" && typeof value === "number") {
       const next = Math.max(0, Math.min(150, (state.player.mpv.volume || 100) + value));
@@ -4626,10 +5650,13 @@ async function init() {
     if (type === "keep-alive") { if (state.player.fullscreen) pulseFullscreenDeck(); return; }
     if (type === "hide-hud") { if (state.player.mpv?.ready) setFsHudVisible(false); return; }
     if (type === "toggle-pause") { invoke("mpv_toggle_pause").catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "media-play") { invoke("mpv_set_pause", { paused: false }).catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "media-pause") { invoke("mpv_set_pause", { paused: true }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "seek" && typeof value === "number") { invoke("mpv_seek", { seconds: value }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "seek-rel" && typeof value === "number") { invoke("mpv_seek_relative", { deltaSeconds: value }).catch(() => {}); pulseFullscreenDeck(); return; }
-    if (type === "prev") { const pr = getAdjacentEpisode(-1); if (pr) startAnimePlayback(state.player.anime, pr.number, state.player.mapping); return; }
-    if (type === "next") { clearNextCountdown(); const n = getAdjacentEpisode(1); if (n) startAnimePlayback(state.player.anime, n.number, state.player.mapping); return; }
+    if (type === "seek-pct" && typeof value === "number" && state.player.mpv.duration > 0) { invoke("mpv_seek", { seconds: value * state.player.mpv.duration }).catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "prev") { handleMediaKeyAction("prev"); return; }
+    if (type === "next") { handleMediaKeyAction("next"); return; }
     if (type === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "volume" && typeof value === "number") { $("volume-slider").value = String(Math.round(value)); invoke("mpv_set_volume", { volume: value }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "volume-delta" && typeof value === "number") {
@@ -4644,6 +5671,13 @@ async function init() {
       if (seg) invoke("mpv_seek", { seconds: seg.end }).catch(() => {});
       return;
     }
+    if (type === "skip-or-85") { triggerSkipOr85(); pulseFullscreenDeck(); return; }
+    if (type === "subs") { openPlayerSheet("subs"); return; }
+    if (type === "speed-delta" && typeof value === "number") { stepSpeed(value); pulseFullscreenDeck(); return; }
+    if (type === "download-instead") { triggerDownloadInstead(); pulseFullscreenDeck(); return; }
+    if (type === "play-offline") { switchToPromotedOfflineCopy(); return; }
+    if (type === "pick-source") { openPlayerSheet("sources"); return; }
+    if (type === "dismiss-slow") { state.player.slowBufferDismissed = true; state.player.slowBufferActive = false; emitFsHudState(); return; }
     if (type === "exit-fs") { toggleFullscreen(false); return; }
     if (type === "exit-app") { invoke("app_exit").catch(() => {}); return; }
     if (type === "sys-vol" && typeof value === "number") {
@@ -4664,6 +5698,14 @@ async function init() {
   window.addEventListener("resize", () => syncMpvRect(true));
 
   window.addEventListener("keydown", (e) => {
+    // Hardware media keys ALWAYS work (even in miniplayer, inputs, or modals!)
+    if (e.key === "MediaPlayPause") { e.preventDefault(); handleMediaKeyAction("toggle"); return; }
+    if (e.key === "MediaPlay") { e.preventDefault(); handleMediaKeyAction("play"); return; }
+    if (e.key === "MediaPause") { e.preventDefault(); handleMediaKeyAction("pause"); return; }
+    if (e.key === "MediaStop") { e.preventDefault(); handleMediaKeyAction("stop"); return; }
+    if (e.key === "MediaTrackNext") { e.preventDefault(); handleMediaKeyAction("next"); return; }
+    if (e.key === "MediaTrackPrevious") { e.preventDefault(); handleMediaKeyAction("prev"); return; }
+
     const inInput = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
     const modalOpen = !$("modal-root").classList.contains("hidden");
     const clipOpen = Boolean(state.player.clip);
@@ -4701,12 +5743,16 @@ async function init() {
     else if (e.key === "ArrowDown") { e.preventDefault(); const v = Math.max(0, (state.player.mpv.volume || 100) - 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); }
     else if (k === "m") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); }
     else if (k === "f") { toggleFullscreen(); }
-    else if (e.shiftKey && k === "n") { const n = getAdjacentEpisode(1); if (n) startAnimePlayback(state.player.anime, n.number, state.player.mapping); }
-    else if (e.shiftKey && k === "p") { const pr = getAdjacentEpisode(-1); if (pr) startAnimePlayback(state.player.anime, pr.number, state.player.mapping); }
-    else if (k === "s") { const seg = state.player.segments.find((x) => state.player.mpv.position >= x.start && state.player.mpv.position < x.end); if (seg) invoke("mpv_seek", { seconds: seg.end }).catch(() => {}); }
+    else if (e.shiftKey && k === "n") { handleMediaKeyAction("next"); }
+    else if (e.shiftKey && k === "p") { handleMediaKeyAction("prev"); }
+    else if (k === "s") { triggerSkipOr85(); }
     else if (k === "c") { openPlayerSheet("subs"); }
     else if (e.key === "]") { stepSpeed(1); }
     else if (e.key === "[") { stepSpeed(-1); }
+    else if (k >= "0" && k <= "9" && !e.ctrlKey && !e.altKey && state.player.mpv.duration > 0) {
+      e.preventDefault();
+      invoke("mpv_seek", { seconds: (Number(k) / 10) * state.player.mpv.duration }).catch(() => {});
+    }
   });
 
   renderCurrentView();

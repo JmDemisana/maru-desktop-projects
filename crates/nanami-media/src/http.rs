@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+const MAX_PROXY_BODY_BYTES: usize = 16 * 1024 * 1024;
+
 fn shared_http_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(c) = CLIENT.get() {
@@ -80,10 +82,14 @@ pub async fn proxy_fetch(req: HttpProxyRequest) -> Result<HttpProxyResponse, Str
             out_headers.insert(k.as_str().to_lowercase(), s.to_string());
         }
     }
-    let body = resp
-        .text()
+    let bytes = resp
+        .bytes()
         .await
         .map_err(|e| format!("Failed to read response body: {e}"))?;
+    if bytes.len() > MAX_PROXY_BODY_BYTES {
+        return Err("Response exceeded 16 MB safety limit.".into());
+    }
+    let body = String::from_utf8_lossy(&bytes).into_owned();
 
     Ok(HttpProxyResponse {
         status,
@@ -99,11 +105,7 @@ pub async fn upload_catbox_base64(
     base64_data: String,
 ) -> Result<String, String> {
     let bytes = decode_base64(&base64_data)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .user_agent("NanamiDesktop/1.0")
-        .build()
-        .map_err(|e| format!("Upload client error: {e}"))?;
+    let client = shared_http_client()?;
 
     let boundary = format!("----NanamiBoundary{}", uuid::Uuid::new_v4().simple());
     let mut payload = Vec::with_capacity(bytes.len() + 512);
@@ -130,6 +132,7 @@ pub async fn upload_catbox_base64(
 
     let resp = client
         .post("https://catbox.moe/user/api.php")
+        .timeout(Duration::from_secs(45))
         .header(
             "Content-Type",
             format!("multipart/form-data; boundary={boundary}"),

@@ -1,6 +1,7 @@
 pub mod http;
 pub mod mpv;
 pub mod oauth;
+pub mod smtc;
 pub mod state;
 pub mod torrent;
 pub mod updater;

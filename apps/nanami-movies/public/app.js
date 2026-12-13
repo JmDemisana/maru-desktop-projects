@@ -25,6 +25,9 @@ import {
   isMatureTitle,
   deriveMovieAdvisory,
   languageName,
+  filterOutAnimeTitles,
+  compareSemver,
+  fetchRemoteNotice,
   SIMKL_CLIENT_ID,
   SIMKL_REDIRECT_URI,
   createSimklPkcePair,
@@ -80,6 +83,17 @@ const SUB_SIZES = [
   { label: "XL", scale: 1.45 },
 ];
 
+const APP_WHATS_NEW = {
+  headline: "What's New in Nanami Movies",
+  items: [
+    "Earbud, Bluetooth & Windows media keys now control Play/Pause, Next/Previous, and Now Playing via native Windows SMTC.",
+    "Resilient Offline Downloads: Pause, Resume, Retry, or Cancel downloads anytime, with automatic resume when your connection returns.",
+    "Slow-Buffering Helper: offers a one-click Download Instead bar below controls (never overlapping the video) and switches smoothly to Play Offline Copy.",
+    "Added +85s quick skip across Theater, Fullscreen HUD, and Picture-in-Picture, plus 0.5x playback speed.",
+    "Improved Cartoons filtering, accurate TV watched badges, fixed Explore All pagination, live What's New & optional testing Rotator updates.",
+  ],
+};
+
 const state = {
   tab: "home",
   detailStack: [],
@@ -96,12 +110,15 @@ const state = {
   searchExploreCache: new Map(),
   searchResults: [],
   searching: false,
+  searchError: false,
 
   saved: {},       // refKey -> { title, status, updatedAt }
   ratings: {},     // refKey -> 1..10
   progress: {},    // progressKey or slotResumeKey -> { ... }
   vaultMeta: {},   // imdbId -> full MovieTitle snapshot for offline Title Page
   sourceMemory: {},// seriesImdbId -> { infoHash, quality, groupTag }
+  lastSeenVersion: null,
+  dismissedNotices: [],
   settings: {
     preferredQuality: "1080p",
     defaultSpeed: 1.0,
@@ -157,6 +174,25 @@ const state = {
       audioTracks: [], subTracks: [],
     },
     statsInterval: null,
+    scrubbing: false,
+    upNextDismissed: false,
+    lastContextKey: "",
+    lastSegKey: "",
+    lastSmtcMetaKey: "",
+    lastSmtcStateKey: "",
+    hadIntroWakeKey: "",
+    lastBufferStartAt: 0,
+    slowBuffer: {
+      since: 0,
+      shown: false,
+      dismissed: false,
+      downloading: false,
+      downloadKey: null,
+      offlinePath: null,
+      speedBps: 0,
+      peers: 0,
+      reason: "",
+    },
   },
 };
 
@@ -266,8 +302,34 @@ function visibleTitles(list) {
 }
 
 function isTitleWatched(refKey) {
+  if (!refKey) return false;
   if (state.saved[refKey]?.status === "completed") return true;
-  return Object.values(state.progress).some((p) => p.refKey === refKey && p.completed);
+  if (refKey.startsWith("MOVIE:")) {
+    return !!state.progress[progressKey(refKey, null, null)]?.completed;
+  }
+  const imdbId = refKey.split(":")[1];
+  const meta = imdbId ? state.vaultMeta[imdbId] : null;
+  const regEps = (meta?.episodes || []).filter((e) => e.season > 0 && e.available);
+  if (regEps.length > 0) {
+    return regEps.every((e) => !!state.progress[progressKey(refKey, e.season, e.episode)]?.completed);
+  }
+  return false;
+}
+
+function findDownloadForEpisode(imdbId, season, episode) {
+  if (!imdbId) return null;
+  if (season == null || episode == null) {
+    return state.downloads.find((d) => d.key === `${imdbId}_movie`) || null;
+  }
+  const exactKey = `${imdbId}_s${season}_e${episode}`;
+  return state.downloads.find((d) =>
+    d.key === exactKey ||
+    (d.seriesId === imdbId && d.season === season && Array.isArray(d.coveredEpisodes) && d.coveredEpisodes.includes(episode))
+  ) || null;
+}
+
+function isDownloadActive(d) {
+  return d && (d.state === "DOWNLOADING" || d.state === "QUEUED" || d.state === "WAITING_FOR_NETWORK");
 }
 
 function isDownloadWatched(d) {
@@ -305,21 +367,173 @@ async function saveStore(key, value) {
   try { await invoke("store_set", { key, value }); } catch (e) { console.warn("store_set failed", e); }
 }
 
+let lastDownloadsRenderSig = "";
+
+function downloadsSignature(list) {
+  return (list || [])
+    .map((d) => `${d.key}:${d.state}:${Math.round((d.progress?.bytes || 0) / 524288)}:${d.message || ""}`)
+    .join("|");
+}
+
+function applyDownloadsSnapshot(list) {
+  state.downloads = Array.isArray(list) ? list : [];
+  const active = state.downloads.filter((d) => isDownloadActive(d)).length;
+  const badge = $("rail-dl-badge");
+  if (active > 0) {
+    badge.textContent = String(active);
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+
+  // Check if a slow-buffering promoted download finished
+  const p = state.player;
+  if (p.active && p.slowBuffer?.downloadKey) {
+    const match = state.downloads.find((d) => d.key === p.slowBuffer.downloadKey);
+    if (match?.state === "COMPLETE" && match.filePath && !p.slowBuffer.offlinePath) {
+      p.slowBuffer.offlinePath = match.filePath;
+      p.slowBuffer.downloading = false;
+      p.offlinePath = match.filePath;
+      p.slowBuffer.shown = true;
+      p.slowBuffer.dismissed = false;
+      renderSlowBufferBar();
+      if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+      toast("Offline copy ready! Click 'Play Offline Copy' anytime.");
+    } else if (match && match.state === "FAILED") {
+      p.slowBuffer.downloading = false;
+      renderSlowBufferBar();
+    } else if (match && p.slowBuffer.downloading) {
+      renderSlowBufferBar();
+    }
+  }
+
+  syncVisibleDetailDownloads();
+
+  const sig = downloadsSignature(state.downloads);
+  if (state.tab === "list" && state.listSubTab === "downloads" && state.detailStack.length === 0) {
+    if (sig !== lastDownloadsRenderSig) {
+      lastDownloadsRenderSig = sig;
+      const host = document.querySelector("#downloads-view-host");
+      if (host) renderDownloads(host);
+      else renderCurrentView();
+    }
+  } else {
+    lastDownloadsRenderSig = sig;
+  }
+}
+
+function syncVisibleDetailDownloads() {
+  if (state.detailStack.length === 0) return;
+  const top = state.detailStack[state.detailStack.length - 1];
+  if (top?.type !== "title" || !top.full) return;
+  const title = top.full;
+  if (title.kind === "MOVIE") {
+    const btn = document.querySelector("#det-dl-movie-btn");
+    if (!btn) return;
+    const dl = findDownloadForEpisode(title.imdbId, null, null);
+    const done = dl?.state === "COMPLETE";
+    btn.classList.toggle("done", done);
+    btn.innerHTML = !dl ? `${svgIcon("download", 20)}<span>Download</span>`
+      : done ? `${svgIcon("downloadDone", 20)}<span>Downloaded${dl.progress?.total ? ` (${fmtBytes(dl.progress.total)})` : ""}</span>`
+        : dl.state === "PAUSED" ? `${svgIcon("play", 18)}<span>Paused • Resume</span>`
+          : dl.state === "WAITING_FOR_NETWORK" ? `${svgIcon("refresh", 18)}<span>Waiting for network…</span>`
+            : dl.state === "FAILED" ? `${svgIcon("refresh", 20)}<span>Retry Download</span>`
+              : `${svgIcon("close", 18)}<span>${esc(dl.message || "Downloading…")}</span>`;
+    return;
+  }
+  document.querySelectorAll(".episode-card[data-season][data-ep]").forEach((card) => {
+    const season = Number(card.dataset.season);
+    const ep = Number(card.dataset.ep);
+    const dl = findDownloadForEpisode(title.imdbId, season, ep);
+    const pill = card.querySelector(".ep-dl-pill");
+    if (!pill) return;
+    const done = dl?.state === "COMPLETE";
+    pill.classList.toggle("done", done);
+    pill.innerHTML = done ? `${svgIcon("downloadDone", 14)}<span>Remove</span>`
+      : dl?.state === "PAUSED" ? `${svgIcon("play", 14)}<span>Resume</span>`
+        : dl?.state === "WAITING_FOR_NETWORK" ? `${svgIcon("refresh", 14)}<span>Waiting</span>`
+          : isDownloadActive(dl) ? `${svgIcon("close", 14)}<span>Cancel</span>`
+            : dl?.state === "FAILED" ? `${svgIcon("refresh", 14)}<span>Retry</span>`
+              : `${svgIcon("download", 14)}<span>Download</span>`;
+    let statusEl = card.querySelector(".ep-dl-live-status");
+    let barEl = card.querySelector(".ep-dl-bar");
+    if (dl && dl.state !== "COMPLETE" && dl.state !== "CANCELLED") {
+      const txt = dl.message || dl.state;
+      if (!statusEl) {
+        statusEl = document.createElement("div");
+        statusEl.className = "ep-meta-line ep-dl-live-status";
+        card.querySelector(".ep-info-col")?.appendChild(statusEl);
+      }
+      statusEl.style.color = dl.state === "FAILED" ? "var(--error)" : dl.state === "WAITING_FOR_NETWORK" ? "var(--gold)" : "var(--accent)";
+      statusEl.textContent = txt;
+      const pct = dl.progress?.total > 0 ? Math.min(100, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
+      if (isDownloadActive(dl) || dl.state === "PAUSED") {
+        if (!barEl) {
+          barEl = document.createElement("div");
+          barEl.className = "ep-dl-bar";
+          barEl.innerHTML = `<div style="width:${pct}%"></div>`;
+          card.querySelector(".ep-info-col")?.appendChild(barEl);
+        } else {
+          const fill = barEl.firstElementChild;
+          if (fill) fill.style.width = `${pct}%`;
+        }
+      } else if (barEl) {
+        barEl.remove();
+      }
+    } else {
+      if (statusEl) statusEl.remove();
+      if (barEl) barEl.remove();
+    }
+  });
+}
+
 async function refreshDownloads() {
   try {
-    state.downloads = await invoke("vault_list_downloads");
-    const active = state.downloads.filter((d) => d.state === "DOWNLOADING" || d.state === "QUEUED").length;
-    const badge = $("rail-dl-badge");
-    if (active > 0) {
-      badge.textContent = String(active);
-      badge.classList.remove("hidden");
-    } else {
-      badge.classList.add("hidden");
-    }
-    if (state.tab === "list" && state.listSubTab === "downloads" && state.detailStack.length === 0) {
-      renderCurrentView();
-    }
+    const list = await invoke("vault_list_downloads");
+    applyDownloadsSnapshot(list);
   } catch {}
+}
+
+// ============================================================================
+// Native Windows SMTC (Earbud / Media Key / Lock Screen Now Playing)
+// ============================================================================
+function syncSmtcMetadata(force = false) {
+  const p = state.player;
+  if (!p.active || !p.title) return;
+  const seasonEps = p.episode ? (p.title.episodes || []).filter((e) => e.season === p.episode.season) : [];
+  const setNum = p.episode ? getSetNumberForAnchor(p.title.imdbId, p.episode.season, p.episode.episode, seasonEps) : null;
+  let sub = p.title.year ? String(p.title.year).slice(0, 4) : "Movie";
+  if (p.coverage && p.coverage.isRemapped) sub = formatCoverageTitle(p.coverage, setNum);
+  else if (p.episode && setNum != null) sub = `Set ${setNum} · ${p.episode.title}`;
+  else if (p.episode) sub = `S${p.episode.season}:E${p.episode.episode} · ${p.episode.title}`;
+  const cachedGroups = p.episode ? getCachedSeasonGroups(p.title.imdbId, p.episode.season, seasonEps) : [];
+  const hasPrev = !!resolvePrevEpisode(p.title.episodes || [], p.episode, p.coverage, cachedGroups);
+  const hasNext = !!resolveNextEpisode(p.title.episodes || [], p.episode, p.coverage, cachedGroups);
+  const key = `${p.title.title}|${sub}|${p.title.poster || ""}|${hasPrev}|${hasNext}`;
+  if (!force && key === p.lastSmtcMetaKey) return;
+  p.lastSmtcMetaKey = key;
+  invoke("smtc_update_metadata", {
+    title: p.title.title || "Nanami Movies",
+    subtitle: sub,
+    artworkUrl: p.title.poster || p.title.backdrop || null,
+    hasNext,
+    hasPrev,
+  }).catch(() => {});
+}
+
+function syncSmtcPlayback(snap, force = false) {
+  const p = state.player;
+  if (!p.active) return;
+  const status = !snap.ready ? "paused" : (snap.paused ? "paused" : "playing");
+  if (!force && status === p.lastSmtcStateKey) return;
+  p.lastSmtcStateKey = status;
+  invoke("smtc_update_playback", { status }).catch(() => {});
+}
+
+function clearSmtc() {
+  state.player.lastSmtcMetaKey = "";
+  state.player.lastSmtcStateKey = "";
+  invoke("smtc_clear").catch(() => {});
 }
 
 // ============================================================================
@@ -692,7 +906,10 @@ async function loadHomeData(filter, forceRefresh = false) {
   for (let i = 0; i < specs.length; i += 4) {
     const chunk = specs.slice(i, i + 4);
     const results = await Promise.all(chunk.map(async (s) => {
-      const items = await fetchCatalog(s.kind, s.feed, s.genre, 0).catch(() => []);
+      let items = await fetchCatalog(s.kind, s.feed, s.genre, 0).catch(() => []);
+      if (s.genre === "Animation" && items.length) {
+        items = await filterOutAnimeTitles(items.slice(0, 36));
+      }
       return { ...s, items };
     }));
     shelves.push(...results);
@@ -710,15 +927,24 @@ async function loadHomeData(filter, forceRefresh = false) {
   const hydratedSpot = await Promise.all(spotlight.map((s) => fetchDetails(s.kind, s.imdbId).catch(() => s)));
   const top10 = [];
   const seen10 = new Set();
-  const top10Source = filter === "TV Shows" || filter === "Cartoons" ? shelves[0]?.items : shelves[0]?.items;
-  for (const t of (top10Source || pool)) {
+  let top10Source = shelves[0]?.items || pool;
+  if (filter === "All" && shelves[0]?.items?.length && shelves[1]?.items?.length) {
+    const interleaved = [];
+    const maxLen = Math.max(shelves[0].items.length, shelves[1].items.length);
+    for (let i = 0; i < maxLen && interleaved.length < 24; i++) {
+      if (shelves[0].items[i]) interleaved.push(shelves[0].items[i]);
+      if (shelves[1].items[i]) interleaved.push(shelves[1].items[i]);
+    }
+    top10Source = interleaved;
+  }
+  for (const t of top10Source) {
     if (seen10.has(t.refKey)) continue;
     seen10.add(t.refKey);
     top10.push(t);
     if (top10.length >= 10) break;
   }
   const data = { spotlight: hydratedSpot.filter(Boolean), top10, shelves };
-  state.homeCache.set(filter, data);
+  if (pool.length > 0) state.homeCache.set(filter, data);
   return data;
 }
 
@@ -767,6 +993,25 @@ async function renderHome(container, forceRefresh = false) {
   });
 
   body.innerHTML = "";
+  if (!allPool.length) {
+    body.innerHTML = `
+      <div class="empty-state">
+        <h3>Couldn't Reach Catalog</h3>
+        <div>Check your internet connection or view your saved offline downloads in My List.</div>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button id="home-retry-btn" class="btn-primary btn-sm">Try Again</button>
+          <button id="home-dls-btn" class="btn-ghost btn-sm">Open Downloads</button>
+        </div>
+      </div>
+    `;
+    body.querySelector("#home-retry-btn")?.addEventListener("click", () => renderHome(container, true));
+    body.querySelector("#home-dls-btn")?.addEventListener("click", () => {
+      state.tab = "list";
+      state.listSubTab = "downloads";
+      renderCurrentView();
+    });
+    return;
+  }
 
   // 1. 5-Item Full-Bleed Hero Billboard Carousel (Seamless pure black + dots centered BELOW!)
   const spotItems = visibleTitles(data.spotlight);
@@ -780,7 +1025,7 @@ async function renderHome(container, forceRefresh = false) {
       const isSaved = !!state.saved[h.refKey];
       const matchPct = h.rating ? Math.min(99, Math.max(78, Math.round(h.rating * 10))) : 78;
       const titleMark = h.logo
-        ? `<img class="hero-logo-img" src="${esc(h.logo)}" alt="${esc(h.title)}" onerror="this.replaceWith(Object.assign(document.createElement('h1'),{className:'hero-title',textContent:${JSON.stringify(h.title)}}))" />`
+        ? `<img class="hero-logo-img" src="${esc(h.logo)}" alt="${esc(h.title)}" data-fallback-title="${esc(h.title)}" />`
         : `<h1 class="hero-title">${esc(h.title)}</h1>`;
 
       const metaPieces = [
@@ -812,6 +1057,13 @@ async function renderHome(container, forceRefresh = false) {
           </div>
         ` : ""}
       `;
+      heroSec.querySelector(".hero-logo-img")?.addEventListener("error", (ev) => {
+        const img = ev.currentTarget;
+        const h1 = document.createElement("h1");
+        h1.className = "hero-title";
+        h1.textContent = img.dataset.fallbackTitle || h.title;
+        img.replaceWith(h1);
+      });
       heroSec.querySelector("#hero-banner-click").addEventListener("click", (e) => {
         if (e.target.closest("button")) return;
         openTitleDetail(h);
@@ -980,12 +1232,19 @@ async function renderDetail(container, entry) {
         btn.disabled = true;
         btn.textContent = "Loading…";
         try {
-          const nextSkip = entry.shelf.skip + 50;
-          const more = await fetchCatalog(entry.shelf.kind, entry.shelf.feed, entry.shelf.genre, nextSkip);
+          const nextSkip = entry.shelf.skip;
+          let more = await fetchCatalog(entry.shelf.kind, entry.shelf.feed, entry.shelf.genre, nextSkip);
+          const rawLen = more.length;
+          if (entry.shelf.genre === "Animation" && more.length) {
+            more = await filterOutAnimeTitles(more);
+          }
           const seen = new Set(entry.shelf.items.map((x) => x.refKey));
           const fresh = more.filter((x) => !seen.has(x.refKey));
-          if (!fresh.length) entry.shelf.exhausted = true;
-          else { entry.shelf.items.push(...fresh); entry.shelf.skip = nextSkip; }
+          if (!rawLen || !fresh.length) entry.shelf.exhausted = true;
+          else {
+            entry.shelf.items.push(...fresh);
+            entry.shelf.skip = nextSkip + Math.max(rawLen, 50);
+          }
         } catch {
           toast("Couldn't load more titles.");
         }
@@ -1025,13 +1284,14 @@ async function renderDetail(container, entry) {
       || null
     : null;
 
-  const movieDlKey = `${title.imdbId}_movie`;
-  const movieDl = title.kind === "MOVIE" ? state.downloads.find((d) => d.key === movieDlKey) : null;
+  const movieDl = title.kind === "MOVIE" ? findDownloadForEpisode(title.imdbId, null, null) : null;
   const movieDlDone = movieDl?.state === "COMPLETE";
   const movieDlHtml = !movieDl ? `${svgIcon("download", 20)}<span>Download</span>`
     : movieDlDone ? `${svgIcon("downloadDone", 20)}<span>Downloaded${movieDl.progress?.total ? ` (${fmtBytes(movieDl.progress.total)})` : ""}</span>`
-      : movieDl.state === "FAILED" ? `${svgIcon("refresh", 20)}<span>Retry Download</span>`
-        : `${svgIcon("close", 18)}<span>${esc(movieDl.message || "Downloading…")}</span>`;
+      : movieDl.state === "PAUSED" ? `${svgIcon("play", 18)}<span>Paused • Resume</span>`
+        : movieDl.state === "WAITING_FOR_NETWORK" ? `${svgIcon("refresh", 18)}<span>Waiting for network…</span>`
+          : movieDl.state === "FAILED" ? `${svgIcon("refresh", 20)}<span>Retry Download</span>`
+            : `${svgIcon("close", 18)}<span>${esc(movieDl.message || "Downloading…")}</span>`;
 
   const resumeFrac = titleResume && titleResume.duration > 0 ? Math.min(100, Math.round((titleResume.position / titleResume.duration) * 100)) : 0;
   const resumeRemMin = titleResume ? Math.max(0, Math.floor((titleResume.duration - titleResume.position) / 60)) : 0;
@@ -1133,44 +1393,25 @@ async function renderDetail(container, entry) {
   const detPlayBtn = container.querySelector("#det-play-btn");
   detPlayBtn.addEventListener("click", () => startPlayback(title, heroPlayTarget));
 
-  // Inline My List dropdown matching Android DropdownMenu!
-  const listMenu = container.querySelector("#det-status-menu");
+  // Open clean centered status picker modal so it never clips inside left-column scroll!
   container.querySelector("#det-list-btn").addEventListener("click", (e) => {
     e.stopPropagation();
-    const open = listMenu.classList.contains("hidden");
-    if (!open) { listMenu.classList.add("hidden"); return; }
-    const cur = state.saved[title.refKey]?.status || null;
-    const statusChoices = LIST_TABS.filter((t) => t.id !== "downloads");
-    listMenu.innerHTML = statusChoices.map((t) => `
-      <button class="sort-menu-item ${cur === t.id ? "active" : ""}" data-status="${t.id}">
-        <span>${esc(t.label)}</span>${cur === t.id ? svgIcon("check", 16) : ""}
-      </button>
-    `).join("") + (cur ? `<div class="acc-drop-div"></div><button class="sort-menu-item" data-status="__remove__" style="color:var(--error)"><span>Remove from My List</span>${svgIcon("close", 15)}</button>` : "");
-    listMenu.classList.remove("hidden");
-    listMenu.querySelectorAll("[data-status]").forEach((btn) => btn.addEventListener("click", () => {
-      const st = btn.dataset.status;
-      const acc = activeSimkl();
-      if (st === "__remove__") {
-        delete state.saved[title.refKey];
-        if (acc) simklRemoveFromList(acc.token, title.imdbId, title.kind === "SERIES").catch(() => {});
-      } else {
-        state.saved[title.refKey] = { title, status: st, updatedAt: Date.now() };
-        if (acc) simklAddWatchlist(acc.token, title.imdbId, title.kind === "SERIES", st).catch(() => {});
-      }
-      saveStore("saved", state.saved);
-      listMenu.classList.add("hidden");
-      renderDetail(container, entry);
-    }));
+    openStatusPickerModal(title, () => renderDetail(container, entry));
   });
   container.querySelector("#det-rate-btn").addEventListener("click", () => openRateModal(title, () => renderDetail(container, entry)));
   container.querySelector("#det-trailer-btn")?.addEventListener("click", () => {
     invoke("open_external_url", { url: `https://www.youtube.com/watch?v=${encodeURIComponent(title.trailerId)}` }).catch(() => {});
   });
   container.querySelector("#det-dl-movie-btn")?.addEventListener("click", () => {
-    if (movieDl?.state === "COMPLETE") {
-      confirmDeleteSingleDownload(movieDl, () => renderDetail(container, entry));
-    } else if (movieDl && (movieDl.state === "DOWNLOADING" || movieDl.state === "QUEUED")) {
-      invoke("vault_delete_download", { key: movieDl.key }).then(() => { refreshDownloads(); renderDetail(container, entry); });
+    const curDl = findDownloadForEpisode(title.imdbId, null, null);
+    if (curDl?.state === "COMPLETE") {
+      confirmDeleteSingleDownload(curDl, () => renderDetail(container, entry));
+    } else if (curDl?.state === "PAUSED" || curDl?.state === "WAITING_FOR_NETWORK") {
+      invoke("vault_resume_download", { key: curDl.key }).then(() => { refreshDownloads(); renderDetail(container, entry); }).catch(() => queueEpisodeDownload(title, null));
+    } else if (curDl?.state === "FAILED") {
+      invoke("vault_resume_download", { key: curDl.key }).then(() => { refreshDownloads(); renderDetail(container, entry); }).catch(() => queueEpisodeDownload(title, null));
+    } else if (isDownloadActive(curDl)) {
+      invoke("vault_cancel_download", { key: curDl.key }).then(() => { refreshDownloads(); renderDetail(container, entry); });
     } else {
       queueEpisodeDownload(title, null);
     }
@@ -1205,9 +1446,8 @@ async function renderDetail(container, entry) {
   });
 
   const getDownloadableAnchors = (groups) => getAllUnwatchedGroups(groups).filter((g) => {
-    const anchorKey = `${title.imdbId}_s${g.playEpisode.season}_e${g.playEpisode.episode}`;
-    const hasDl = state.downloads.some((d) => d.key === anchorKey && (d.state === "COMPLETE" || d.state === "DOWNLOADING" || d.state === "QUEUED"));
-    return !hasDl;
+    const dl = findDownloadForEpisode(title.imdbId, g.playEpisode.season, g.playEpisode.episode);
+    return !(dl && (dl.state === "COMPLETE" || isDownloadActive(dl) || dl.state === "PAUSED"));
   }).map((g) => g.playEpisode);
 
   const syncUnwatchedBtn = () => {
@@ -1220,8 +1460,8 @@ async function renderDetail(container, entry) {
     detDlUnwatched.classList.remove("hidden");
     const avail = getDownloadableAnchors(currentGroups);
     const activeCnt = allUnw.filter((g) => {
-      const k = `${title.imdbId}_s${g.playEpisode.season}_e${g.playEpisode.episode}`;
-      return state.downloads.some((d) => d.key === k && (d.state === "DOWNLOADING" || d.state === "QUEUED"));
+      const dl = findDownloadForEpisode(title.imdbId, g.playEpisode.season, g.playEpisode.episode);
+      return isDownloadActive(dl) || dl?.state === "PAUSED";
     }).length;
     const allDone = !avail.length && activeCnt === 0;
     detDlUnwatched.classList.toggle("done", allDone);
@@ -1334,25 +1574,28 @@ async function renderDetail(container, entry) {
         const epResumePct = slotProg && !slotProg.completed && slotProg.duration > 0 && slotProg.position >= 5
           ? Math.min(100, Math.round((slotProg.position / slotProg.duration) * 100))
           : 0;
-        const dlKey = `${title.imdbId}_s${anchor.season}_e${anchor.episode}`;
-        const dl = state.downloads.find((d) => d.key === dlKey);
+        const dl = findDownloadForEpisode(title.imdbId, anchor.season, anchor.episode);
         const card = document.createElement("div");
         card.className = "episode-card";
+        card.dataset.season = String(anchor.season);
+        card.dataset.ep = String(anchor.episode);
         card.title = allWatched ? "Right-click to mark unwatched" : "Right-click to mark watched";
 
         const dlDone = dl?.state === "COMPLETE";
         const canPlay = eps.some((e) => e.available) || anchor.available || dlDone;
         const canDownload = !dlDone && (eps.some((e) => e.available) || anchor.available);
-        const showDlPill = dlDone || (dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED" || dl.state === "FAILED")) || canDownload;
+        const showDlPill = dlDone || (dl && dl.state !== "CANCELLED") || canDownload;
         if (!canPlay) {
           card.style.opacity = "0.58";
           card.style.cursor = "default";
           card.title = singleEp.releasedAt ? `Airs ${String(singleEp.releasedAt).slice(0, 10)}` : "Not yet released";
         }
         const dlBtnHtml = dlDone ? `${svgIcon("downloadDone", 14)}<span>Remove</span>`
-          : dl?.state === "DOWNLOADING" || dl?.state === "QUEUED" ? `${svgIcon("close", 14)}<span>Cancel</span>`
-            : dl?.state === "FAILED" ? `${svgIcon("refresh", 14)}<span>Retry</span>`
-              : `${svgIcon("download", 14)}<span>Download</span>`;
+          : dl?.state === "PAUSED" ? `${svgIcon("play", 14)}<span>Resume</span>`
+            : dl?.state === "WAITING_FOR_NETWORK" ? `${svgIcon("refresh", 14)}<span>Waiting</span>`
+              : isDownloadActive(dl) ? `${svgIcon("close", 14)}<span>Cancel</span>`
+                : dl?.state === "FAILED" ? `${svgIcon("refresh", 14)}<span>Retry</span>`
+                  : `${svgIcon("download", 14)}<span>Download</span>`;
 
         const thumbsHtml = eps.map((ep, idx) => `
           <div class="ep-thumb">
@@ -1368,7 +1611,7 @@ async function renderDetail(container, entry) {
         if (!singleEp.available && singleEp.releasedAt) metaParts.push(`Airs ${String(singleEp.releasedAt).slice(0, 10)}`);
         if (dlDone && dl.progress?.total) metaParts.push(fmtBytes(dl.progress.total));
         const isOnlyFileSize = dlDone && dl.progress?.total && !singleEp.rating && singleEp.available;
-        const dlStatus = dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED" || dl.state === "FAILED")
+        const dlStatus = dl && dl.state !== "COMPLETE" && dl.state !== "CANCELLED"
           ? (dl.message || dl.state)
           : null;
         const dlPct = dl?.progress?.total > 0 ? Math.min(100, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
@@ -1383,8 +1626,8 @@ async function renderDetail(container, entry) {
           : `${inSetSeason ? `<div class="ep-combo-header">Set ${setNum} (E${singleEp.episode})</div>` : ""}
              <div class="ep-title">${singleEp.episode}. ${esc(singleEp.title)}</div>
              <div class="ep-desc">${esc(singleEp.overview || "")}</div>`)
-          + (dlStatus ? `<div class="ep-meta-line" style="color:${dl.state === "FAILED" ? "var(--error)" : "var(--accent)"}">${esc(dlStatus)}</div>` : (metaParts.length ? `<div class="ep-meta-line ${isOnlyFileSize ? "green" : ""}">${esc(metaParts.join(" • "))}</div>` : ""))
-          + (dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED") ? `<div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>` : "");
+          + (dlStatus ? `<div class="ep-meta-line ep-dl-live-status" style="color:${dl.state === "FAILED" ? "var(--error)" : dl.state === "WAITING_FOR_NETWORK" ? "var(--gold)" : "var(--accent)"}">${esc(dlStatus)}</div>` : (metaParts.length ? `<div class="ep-meta-line ${isOnlyFileSize ? "green" : ""}">${esc(metaParts.join(" • "))}</div>` : ""))
+          + (dl && (isDownloadActive(dl) || dl.state === "PAUSED") ? `<div class="ep-dl-bar"><div style="width:${dlPct}%"></div></div>` : "");
 
         card.innerHTML = `
           <div class="ep-thumb-col">
@@ -1406,10 +1649,13 @@ async function renderDetail(container, entry) {
         }
         card.querySelector(".ep-dl-pill")?.addEventListener("click", (e) => {
           e.stopPropagation();
-          if (dlDone) {
-            confirmDeleteSingleDownload(dl, () => renderEpisodeCards(currentGroups));
-          } else if (dl && (dl.state === "DOWNLOADING" || dl.state === "QUEUED")) {
-            invoke("vault_delete_download", { key: dl.key }).then(async () => { await refreshDownloads(); renderEpisodeCards(currentGroups); });
+          const curDl = findDownloadForEpisode(title.imdbId, anchor.season, anchor.episode);
+          if (curDl?.state === "COMPLETE") {
+            confirmDeleteSingleDownload(curDl, () => renderEpisodeCards(currentGroups));
+          } else if (curDl?.state === "PAUSED" || curDl?.state === "WAITING_FOR_NETWORK" || curDl?.state === "FAILED") {
+            invoke("vault_resume_download", { key: curDl.key }).then(async () => { await refreshDownloads(); renderEpisodeCards(currentGroups); }).catch(() => queueEpisodeDownload(title, anchor));
+          } else if (isDownloadActive(curDl)) {
+            invoke("vault_cancel_download", { key: curDl.key }).then(async () => { await refreshDownloads(); renderEpisodeCards(currentGroups); });
           } else {
             queueEpisodeDownload(title, anchor);
           }
@@ -1484,39 +1730,40 @@ function openRateModal(title, onDone) {
 
 function openDownloadUnwatchedDialog(avail, isSets, onEnqueue) {
   const unitP = isSets ? "sets" : "episodes";
-  const unitS = isSets ? "set" : "episode";
+  let count = Math.min(avail.length, 5);
   openModal({
     title: isSets ? "Download Sets" : "Download Episodes",
     html: `
       <div style="font-size:13px;color:var(--muted);margin-bottom:10px">${avail.length} unwatched ${unitP} ready to download</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-        ${avail.length > 5 ? `<button id="dl-next-5" class="chip">Next 5</button>` : ""}
-        <button id="dl-all-unw" class="chip active">All Unwatched (${avail.length})</button>
+      <div style="display:flex;align-items:center;justify-content:center;gap:14px;padding:10px 0">
+        <button id="dl-step-minus" class="deck-circle" style="width:38px;height:38px;font-size:18px;font-weight:800">−</button>
+        <div id="dl-step-val" style="font-size:22px;font-weight:900;min-width:68px;text-align:center;color:#fff">${count}</div>
+        <button id="dl-step-plus" class="deck-circle" style="width:38px;height:38px;font-size:18px;font-weight:800">+</button>
       </div>
-      <input id="dl-custom-cnt" class="modal-input" type="number" min="1" max="${avail.length}" placeholder="Or enter custom ${unitS} count (1-${avail.length})" />
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
+        ${[1, 3, 5, 10].filter((n) => n < avail.length).map((n) => `<button class="chip" data-dl-q="${n}">Next ${n}</button>`).join("")}
+        <button class="chip active" data-dl-q="${avail.length}">All (${avail.length})</button>
+      </div>
     `,
     actions: [
       { label: "Cancel", cls: "btn-ghost", onClick: closeModal },
       {
-        label: "Download",
+        label: `Download ${count}`,
         cls: "btn-primary",
-        onClick: () => {
-          const v = parseInt($("dl-custom-cnt")?.value || "", 10);
-          if (v >= 1 && v <= avail.length) { closeModal(); onEnqueue(v); }
-        },
+        onClick: () => { closeModal(); onEnqueue(count); },
       },
     ],
     onMount(root) {
+      const valEl = root.querySelector("#dl-step-val");
       const dlBtn = root.querySelector('[data-act="1"]');
-      const inp = root.querySelector("#dl-custom-cnt");
-      const syncDisabled = () => {
-        const v = parseInt(inp.value || "", 10);
-        if (dlBtn) dlBtn.disabled = !(v >= 1 && v <= avail.length);
+      const setCount = (n) => {
+        count = Math.max(1, Math.min(avail.length, n));
+        valEl.textContent = String(count);
+        if (dlBtn) dlBtn.textContent = `Download ${count}`;
       };
-      syncDisabled();
-      inp.addEventListener("input", syncDisabled);
-      root.querySelector("#dl-next-5")?.addEventListener("click", () => { closeModal(); onEnqueue(5); });
-      root.querySelector("#dl-all-unw")?.addEventListener("click", () => { closeModal(); onEnqueue(avail.length); });
+      root.querySelector("#dl-step-minus").addEventListener("click", () => setCount(count - 1));
+      root.querySelector("#dl-step-plus").addEventListener("click", () => setCount(count + 1));
+      root.querySelectorAll("[data-dl-q]").forEach((b) => b.addEventListener("click", () => setCount(parseInt(b.dataset.dlQ, 10))));
     },
   });
 }
@@ -1563,7 +1810,7 @@ function collectListItems(subTab) {
     }
   } else if (subTab === "completed") {
     for (const p of Object.values(state.progress)) {
-      if (p.completed && !map.has(p.refKey)) {
+      if (p.completed && !map.has(p.refKey) && (p.kind === "MOVIE" || isTitleWatched(p.refKey))) {
         map.set(p.refKey, {
           title: { kind: p.kind, imdbId: p.imdbId, refKey: p.refKey, title: p.title, poster: p.poster, backdrop: p.backdrop, genres: p.genres || [] },
           status: "completed",
@@ -1611,6 +1858,7 @@ function renderMyList(container) {
 
   if (state.listSubTab === "downloads") {
     const host = document.createElement("div");
+    host.id = "downloads-view-host";
     renderDownloads(host);
     container.appendChild(host);
     return;
@@ -1702,17 +1950,82 @@ function renderDownloads(container) {
         <div style="color:var(--accent)">${svgIcon("downloadForOffline", 46)}</div>
         <h3>No Downloads Yet</h3>
         <div>Download movies or episodes from any title page to watch completely offline.</div>
+        <button id="dl-empty-folder" class="btn-ghost btn-sm" style="margin-top:4px">Open Downloads Folder</button>
       </div>
     `;
+    container.querySelector("#dl-empty-folder")?.addEventListener("click", () => invoke("vault_open_folder").catch(() => {}));
     return;
   }
 
-  const totalBytes = dls.filter((d) => d.state === "COMPLETE").reduce((sum, d) => sum + (d.progress?.total || 0), 0);
-  const doneCount = dls.filter((d) => d.state === "COMPLETE").length;
+  const completedDls = dls.filter((d) => d.state === "COMPLETE");
+  const queueDls = dls.filter((d) => d.state !== "COMPLETE" && d.state !== "CANCELLED");
+  const totalBytes = completedDls.reduce((sum, d) => sum + (d.progress?.total || 0), 0);
+
   const header = document.createElement("div");
-  header.style.cssText = "padding: 12px 18px 0; font-size: 12px; color: var(--muted);";
-  header.textContent = `${doneCount} saved • ${fmtBytes(totalBytes) || "0 MB"} • Right-click any cover to delete a series`;
+  header.style.cssText = "padding: 12px 20px 0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; font-size: 12px; color: var(--muted);";
+  header.innerHTML = `
+    <span>${completedDls.length} saved • ${fmtBytes(totalBytes) || "0 MB"}${queueDls.length ? ` • ${queueDls.length} in queue` : ""} • Right-click any cover to remove a title</span>
+    <button id="dl-open-folder" class="btn-ghost btn-sm">Open Folder</button>
+  `;
+  header.querySelector("#dl-open-folder").addEventListener("click", () => invoke("vault_open_folder").catch(() => {}));
   container.appendChild(header);
+
+  if (queueDls.length) {
+    const hasResumable = queueDls.some((d) => d.state === "PAUSED" || d.state === "WAITING_FOR_NETWORK" || d.state === "FAILED");
+    const qSec = document.createElement("section");
+    qSec.className = "dl-queue-section";
+    qSec.innerHTML = `
+      <div class="dl-queue-head">
+        <div class="dl-queue-title">Active &amp; Queued Downloads (${queueDls.length})</div>
+        ${hasResumable ? `<button id="dl-resume-all" class="btn-ghost btn-sm">Resume All</button>` : ""}
+      </div>
+      <div class="dl-queue-list"></div>
+    `;
+    qSec.querySelector("#dl-resume-all")?.addEventListener("click", async () => {
+      await invoke("vault_resume_all_downloads").catch(() => {});
+      toast("Resuming queued downloads…");
+      refreshDownloads();
+    });
+    const qList = qSec.querySelector(".dl-queue-list");
+    for (const d of queueDls) {
+      const pct = d.progress?.total > 0 ? Math.min(100, Math.round((d.progress.bytes / d.progress.total) * 100)) : 0;
+      const badgeCls = d.state === "WAITING_FOR_NETWORK" ? "waiting" : d.state === "PAUSED" ? "paused" : d.state === "FAILED" ? "failed" : "";
+      const badgeTxt = d.state === "WAITING_FOR_NETWORK" ? "Waiting for network" : d.state === "PAUSED" ? "Paused" : d.state === "FAILED" ? "Failed" : d.state === "QUEUED" ? "Queued" : "Downloading";
+      const epTag = d.season != null && d.episode != null ? ` • S${d.season}:E${d.episode}` : "";
+      const card = document.createElement("div");
+      card.className = "dl-queue-card";
+      card.innerHTML = `
+        <div class="dl-queue-info">
+          <div class="dl-queue-name">${esc(d.title)}${esc(epTag)}</div>
+          <div class="dl-queue-meta">
+            <span class="dl-state-badge ${badgeCls}">${badgeTxt}</span>
+            <span>${esc(d.message || "")}</span>
+          </div>
+          ${d.state !== "FAILED" ? `<div class="ep-dl-bar"><div style="width:${pct}%"></div></div>` : ""}
+        </div>
+        <div class="dl-queue-actions">
+          ${d.state === "DOWNLOADING" || d.state === "QUEUED"
+            ? `<button class="dl-mini-btn" data-q-pause="${esc(d.key)}">Pause</button>`
+            : `<button class="dl-mini-btn accent" data-q-resume="${esc(d.key)}">${d.state === "FAILED" ? "Retry" : "Resume"}</button>`}
+          <button class="dl-mini-btn danger" data-q-cancel="${esc(d.key)}">Cancel</button>
+        </div>
+      `;
+      card.querySelector("[data-q-pause]")?.addEventListener("click", async () => {
+        await invoke("vault_pause_download", { key: d.key }).catch(() => {});
+        refreshDownloads();
+      });
+      card.querySelector("[data-q-resume]")?.addEventListener("click", async () => {
+        await invoke("vault_resume_download", { key: d.key }).catch(() => {});
+        refreshDownloads();
+      });
+      card.querySelector("[data-q-cancel]")?.addEventListener("click", async () => {
+        await invoke("vault_cancel_download", { key: d.key }).catch(() => {});
+        refreshDownloads();
+      });
+      qList.appendChild(card);
+    }
+    container.appendChild(qSec);
+  }
 
   const bySeries = new Map();
   for (const d of dls) {
@@ -1724,18 +2037,23 @@ function renderDownloads(container) {
   grid.className = "poster-grid";
   for (const [seriesId, group] of bySeries.entries()) {
     const first = group[0];
-    const ready = group.filter((d) => d.state === "COMPLETE").length;
-    const active = group.filter((d) => d.state === "DOWNLOADING" || d.state === "QUEUED").length;
-    const watchedCnt = group.filter(isDownloadWatched).length;
-    const allWatched = ready > 0 && watchedCnt >= group.length && active === 0;
-    const bytes = group.filter((d) => d.state === "COMPLETE").reduce((s, d) => s + (d.progress?.total || 0), 0);
+    const readyList = group.filter((d) => d.state === "COMPLETE");
+    const ready = readyList.length;
+    const active = group.filter((d) => isDownloadActive(d)).length;
+    const paused = group.filter((d) => d.state === "PAUSED").length;
+    const watchedCnt = readyList.filter(isDownloadWatched).length;
+    const allWatched = ready > 0 && watchedCnt >= ready && active === 0 && paused === 0;
+    const bytes = readyList.reduce((s, d) => s + (d.progress?.total || 0), 0);
     const isSingleMovie = group.length === 1 && first.kind === "MOVIE";
     const sub = isSingleMovie && active > 0 ? (first.message || "Downloading…")
-      : isSingleMovie && first.state === "FAILED" ? "Download failed"
-        : isSingleMovie ? (fmtBytes(bytes) || "Ready offline")
-          : active > 0 ? `${ready}/${group.length} Ready • Downloading…`
-            : !allWatched && watchedCnt > 0 ? `${group.length} Saved • ${watchedCnt}/${group.length} Watched`
-              : `${group.length} ${group.length === 1 ? "Episode" : "Episodes"} Saved`;
+      : isSingleMovie && first.state === "PAUSED" ? "Paused"
+        : isSingleMovie && first.state === "FAILED" ? "Download failed"
+          : isSingleMovie ? (fmtBytes(bytes) || "Ready offline")
+            : active > 0 ? `${ready} Saved • ${active} Downloading`
+              : paused > 0 ? `${ready} Saved • ${paused} Paused`
+                : ready === 0 ? "Download needs attention"
+                  : !allWatched && watchedCnt > 0 ? `${ready} Saved • ${watchedCnt}/${ready} Watched`
+                    : `${ready} ${ready === 1 ? "Episode" : "Episodes"} Saved`;
     const cachedFull = state.vaultMeta[seriesId];
     const cardTitle = cachedFull || {
       kind: first.kind || "SERIES",
@@ -1816,12 +2134,13 @@ async function loadSearchExplore(chip) {
     items = await fetchCatalog("SERIES", "top").catch(() => []);
   } else if (chip === "Cartoons") {
     const [s, m] = await Promise.all([fetchCatalog("SERIES", "top", "Animation").catch(() => []), fetchCatalog("MOVIE", "top", "Animation").catch(() => [])]);
-    items = [...s.slice(0, 20), ...m.slice(0, 14)];
+    const [cleanS, cleanM] = await Promise.all([filterOutAnimeTitles(s.slice(0, 28)), filterOutAnimeTitles(m.slice(0, 20))]);
+    items = [...cleanS.slice(0, 20), ...cleanM.slice(0, 14)];
   } else {
     const [m, s] = await Promise.all([fetchCatalog("MOVIE", "top", chip).catch(() => []), fetchCatalog("SERIES", "top", chip).catch(() => [])]);
     items = [...m.slice(0, 18), ...s.slice(0, 18)];
   }
-  state.searchExploreCache.set(cacheKey, items);
+  if (items.length > 0) state.searchExploreCache.set(cacheKey, items);
   return items;
 }
 
@@ -1869,6 +2188,26 @@ function renderSearch(container, focusInput = false) {
       }
 
       const filtered = visibleTitles(state.searchResults).filter((t) => state.searchKindFilter === "ALL" || t.kind === state.searchKindFilter);
+      if (state.searchError) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.innerHTML = `<h3>Couldn't Reach Catalog</h3><div>Check your internet connection and try again.</div><button id="search-retry-btn" class="btn-primary btn-sm" style="margin-top:6px">Try Again</button>`;
+        empty.querySelector("#search-retry-btn").addEventListener("click", async () => {
+          state.searching = true;
+          state.searchError = false;
+          renderBody();
+          try {
+            state.searchResults = await searchCatalog(q);
+          } catch {
+            state.searchResults = [];
+            state.searchError = true;
+          }
+          state.searching = false;
+          if (state.tab === "search" && state.detailStack.length === 0) renderBody();
+        });
+        host.appendChild(empty);
+        return;
+      }
       if (!filtered.length) {
         const empty = document.createElement("div");
         empty.className = "empty-state";
@@ -1912,7 +2251,17 @@ function renderSearch(container, focusInput = false) {
     const items = await loadSearchExplore(state.searchExploreChip);
     if (state.tab !== "search" || state.searchQuery.trim().length >= 2 || state.detailStack.length > 0) return;
     grid.innerHTML = "";
-    for (const item of visibleTitles(items)) grid.appendChild(createPosterCard(item, { watched: isTitleWatched(item.refKey) }));
+    const vis = visibleTitles(items);
+    if (!vis.length) {
+      grid.remove();
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.innerHTML = `<h3>Couldn't Reach Catalog</h3><div>Check your connection to browse ${esc(state.searchExploreChip)}.</div><button id="explore-retry-btn" class="btn-primary btn-sm" style="margin-top:6px">Try Again</button>`;
+      empty.querySelector("#explore-retry-btn").addEventListener("click", () => renderBody());
+      host.appendChild(empty);
+      return;
+    }
+    for (const item of vis) grid.appendChild(createPosterCard(item, { watched: isTitleWatched(item.refKey) }));
   };
 
   inp.addEventListener("input", () => {
@@ -1922,14 +2271,21 @@ function renderSearch(container, focusInput = false) {
     const q = state.searchQuery.trim();
     if (q.length < 2) {
       state.searching = false;
+      state.searchError = false;
       state.searchResults = [];
       renderBody();
       return;
     }
     searchDebounceTimer = setTimeout(async () => {
       state.searching = true;
+      state.searchError = false;
       renderBody();
-      state.searchResults = await searchCatalog(q).catch(() => []);
+      try {
+        state.searchResults = await searchCatalog(q);
+      } catch {
+        state.searchResults = [];
+        state.searchError = true;
+      }
       state.searching = false;
       if (state.tab === "search" && state.detailStack.length === 0) renderBody();
     }, 360);
@@ -1940,6 +2296,7 @@ function renderSearch(container, focusInput = false) {
     state.searchQuery = "";
     state.searchResults = [];
     state.searching = false;
+    state.searchError = false;
     clearBtn.classList.add("hidden");
     renderBody();
     inp.focus();
@@ -2029,7 +2386,7 @@ function renderSettings(container) {
         <div class="choice-block">
           <div class="choice-label"><span>Default Playback Speed</span></div>
           <div class="choice-grid">
-            ${[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-spd="${sp}">${sp}×</button>`).join("")}
+            ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-spd="${sp}">${sp}×</button>`).join("")}
           </div>
         </div>
 
@@ -2073,14 +2430,14 @@ function renderSettings(container) {
         </div>
 
         <div class="card-divider"></div>
-        <div class="choice-block">
+        <div class="choice-block" id="comp-threshold-block" style="${s.reportProgress ? "" : "opacity:0.45"}">
           <div class="choice-label">
             <span>Track watched at percentage</span>
             <span id="set-comp-val" style="color:var(--accent);font-weight:800;font-size:13px">${s.completionPct}%</span>
           </div>
-          <input id="set-comp-slider" class="full-slider" type="range" min="10" max="100" step="5" value="${s.completionPct}" />
+          <input id="set-comp-slider" class="full-slider" type="range" min="10" max="100" step="5" value="${s.completionPct}" ${s.reportProgress ? "" : "disabled"} />
           <div class="choice-grid">
-            ${[50, 75, 80, 90, 95].map((p) => `<button class="choice-tile ${s.completionPct === p ? "active" : ""}" data-comp="${p}">${p}%</button>`).join("")}
+            ${[50, 75, 80, 90, 95].map((p) => `<button class="choice-tile ${s.completionPct === p ? "active" : ""}" data-comp="${p}" ${s.reportProgress ? "" : "disabled"}>${p}%</button>`).join("")}
           </div>
         </div>
 
@@ -2118,15 +2475,24 @@ function renderSettings(container) {
             <div style="font-size:13.5px;font-weight:700;color:var(--green)">${dlDone.length} Offline ${dlDone.length === 1 ? "Video" : "Videos"} Saved • ${fmtBytes(dlBytes) || "0 MB"}</div>
             <div class="setting-sub">Nanami Movies v${esc(state.appVersion)}</div>
           </div>
-          <button id="btn-open-dls" class="btn-ghost btn-sm">Open Downloads</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-open-folder" class="btn-ghost btn-sm">Open Folder</button>
+            <button id="btn-open-dls" class="btn-ghost btn-sm">Open Downloads</button>
+          </div>
         </div>
 
         <div class="card-divider"></div>
         <div id="update-status-text" class="setting-sub">Updates download and install automatically.</div>
+        <div id="update-prog-wrap" class="update-progress-wrap hidden">
+          <div class="update-progress-track"><div id="update-prog-fill" class="update-progress-fill"></div></div>
+          <div id="update-prog-lbl" class="setting-sub">Downloading update…</div>
+        </div>
         <div class="btn-row-equal">
           <button id="btn-check-update" class="btn-ghost">Check for Updates</button>
           <button id="btn-run-diag" class="btn-ghost">Check Connection</button>
+          <button id="btn-whats-new" class="btn-ghost">What's New</button>
         </div>
+        <button id="btn-install-rotator" class="btn-rotator-subtle">Install Latest Rotator (Testing)</button>
         <div id="diag-status" class="setting-sub hidden"></div>
         <div id="diag-results" class="modal-list hidden"></div>
         <button id="btn-copy-diag" class="btn-primary btn-full hidden">Copy Connection Report</button>
@@ -2152,16 +2518,31 @@ function renderSettings(container) {
     renderSettings(container);
     toast("Switched to Local Guest Mode.");
   });
-  container.querySelectorAll("[data-rem-acc]").forEach((b) => b.addEventListener("click", async (e) => {
+  container.querySelectorAll("[data-rem-acc]").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const id = b.dataset.remAcc;
-    state.simklAccounts = state.simklAccounts.filter((a) => a.id !== id);
-    if (state.activeSimklId === id) state.activeSimklId = state.simklAccounts[0]?.id || null;
-    await saveStore("simklAccounts", state.simklAccounts);
-    await saveStore("activeSimklId", state.activeSimklId);
-    updateRailUI();
-    renderSettings(container);
-    toast("Removed SIMKL account.");
+    const victim = state.simklAccounts.find((a) => a.id === id);
+    openModal({
+      title: "Remove SIMKL Account?",
+      html: `<p style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.5">Sign out and remove <b>${esc(victim?.username || "this account")}</b> from Nanami Movies? Your local downloads and history stay on this device.</p>`,
+      actions: [
+        { label: "Cancel", cls: "btn-ghost", onClick: closeModal },
+        {
+          label: "Remove",
+          cls: "btn-danger",
+          onClick: async () => {
+            closeModal();
+            state.simklAccounts = state.simklAccounts.filter((a) => a.id !== id);
+            if (state.activeSimklId === id) state.activeSimklId = state.simklAccounts[0]?.id || null;
+            await saveStore("simklAccounts", state.simklAccounts);
+            await saveStore("activeSimklId", state.activeSimklId);
+            updateRailUI();
+            renderSettings(container);
+            toast("Removed SIMKL account.");
+          },
+        },
+      ],
+    });
   }));
 
   container.querySelectorAll("[data-qual]").forEach((b) => b.addEventListener("click", () => {
@@ -2181,27 +2562,41 @@ function renderSettings(container) {
   });
   container.querySelector("#set-autoplay").addEventListener("change", (e) => { state.settings.autoplay = e.target.checked; saveStore("settings", state.settings); });
   container.querySelector("#set-autoskip").addEventListener("change", (e) => { state.settings.autoSkipIntro = e.target.checked; saveStore("settings", state.settings); });
-  container.querySelector("#set-persist-prog").addEventListener("change", (e) => { state.settings.persistentProgress = e.target.checked; saveStore("settings", state.settings); });
-  container.querySelector("#set-report").addEventListener("change", (e) => { state.settings.reportProgress = e.target.checked; saveStore("settings", state.settings); });
+  container.querySelector("#set-persist-prog").addEventListener("change", (e) => {
+    state.settings.persistentProgress = e.target.checked;
+    saveStore("settings", state.settings);
+    updateWatchOverlayUI();
+  });
+  container.querySelector("#set-report").addEventListener("change", (e) => {
+    state.settings.reportProgress = e.target.checked;
+    saveStore("settings", state.settings);
+    renderSettings(container);
+  });
   container.querySelector("#set-remember").addEventListener("change", (e) => { state.settings.rememberPosition = e.target.checked; saveStore("settings", state.settings); });
   container.querySelector("#set-hide-mature").addEventListener("change", (e) => { state.settings.hideMature = e.target.checked; saveStore("settings", state.settings); });
   container.querySelector("#set-dnt-mature").addEventListener("change", (e) => { state.settings.doNotTrackMature = e.target.checked; saveStore("settings", state.settings); });
-  container.querySelector("#set-comp-slider").addEventListener("input", (e) => {
+  const compSlider = container.querySelector("#set-comp-slider");
+  compSlider.addEventListener("input", (e) => {
     state.settings.completionPct = parseInt(e.target.value, 10);
     container.querySelector("#set-comp-val").textContent = `${state.settings.completionPct}%`;
+  });
+  compSlider.addEventListener("change", () => {
     saveStore("settings", state.settings);
+    renderSettings(container);
   });
   container.querySelectorAll("[data-comp]").forEach((b) => b.addEventListener("click", () => {
     state.settings.completionPct = parseInt(b.dataset.comp, 10);
     saveStore("settings", state.settings);
     renderSettings(container);
   }));
+  container.querySelector("#btn-open-folder").addEventListener("click", () => invoke("vault_open_folder").catch(() => {}));
   container.querySelector("#btn-open-dls").addEventListener("click", () => {
     state.tab = "list";
     state.listSubTab = "downloads";
     state.detailStack = [];
     renderCurrentView();
   });
+  container.querySelector("#btn-whats-new").addEventListener("click", () => openWhatsNewModal(true));
 
   let lastDiagText = "";
   container.querySelector("#btn-run-diag").addEventListener("click", async () => {
@@ -2232,6 +2627,31 @@ function renderSettings(container) {
     navigator.clipboard?.writeText(lastDiagText).then(() => toast("Copied connection report."));
   });
 
+  const runInstallerWithProgress = async (res, statusEl) => {
+    const progWrap = container.querySelector("#update-prog-wrap");
+    const progFill = container.querySelector("#update-prog-fill");
+    const progLbl = container.querySelector("#update-prog-lbl");
+    progWrap?.classList.remove("hidden");
+    let unlisten = null;
+    try {
+      unlisten = await listen("updater:progress", (ev) => {
+        const pct = Math.max(0, Math.min(100, Number(ev.payload?.percent || 0)));
+        if (progFill) progFill.style.width = `${pct}%`;
+        if (progLbl) progLbl.textContent = ev.payload?.status || `Downloading… ${pct}%`;
+      });
+      await invoke("install_app_update", {
+        expectedSha256: res.sha256 || "",
+        downloadUrl: res.downloadUrl || null,
+        assetName: res.assetName || null,
+      });
+    } catch (e) {
+      if (statusEl) statusEl.textContent = "Update couldn't be installed. Try again later.";
+      toast(typeof e === "string" ? e : "Update couldn't be installed. Try again later.");
+    } finally {
+      if (unlisten) { try { unlisten(); } catch {} }
+    }
+  };
+
   container.querySelector("#btn-check-update").addEventListener("click", async () => {
     const lbl = container.querySelector("#update-status-text");
     lbl.textContent = "Checking for updates…";
@@ -2250,7 +2670,7 @@ function renderSettings(container) {
               onClick: async () => {
                 closeModal();
                 toast("Downloading update…");
-                await invoke("install_app_update", { expectedSha256: res.sha256 }).catch(() => toast("Update couldn't be installed. Try again later."));
+                await runInstallerWithProgress(res, lbl);
               },
             },
           ],
@@ -2262,6 +2682,124 @@ function renderSettings(container) {
       lbl.textContent = "Couldn't check for updates right now.";
     }
   });
+
+  container.querySelector("#btn-install-rotator").addEventListener("click", async () => {
+    const lbl = container.querySelector("#update-status-text");
+    lbl.textContent = "Checking latest testing rotator…";
+    try {
+      const res = await invoke("check_rotator_update");
+      lbl.textContent = `Rotator build ready: ${res.latestVersion}`;
+      openModal({
+        title: "Install Testing Rotator Build?",
+        html: `
+          <div class="whats-new-badge" style="margin-bottom:8px">PRE-RELEASE TESTING</div>
+          <p style="margin:0;color:var(--muted);font-size:13px;line-height:1.5">
+            Rotator builds contain unfinished fixes and features for testing.
+            Install <b>${esc(res.latestVersion)}</b> (${fmtBytes(res.exeSize) || "installer"})?
+          </p>
+        `,
+        actions: [
+          { label: "Cancel", cls: "btn-ghost", onClick: closeModal },
+          {
+            label: "Install Rotator",
+            cls: "btn-primary",
+            onClick: async () => {
+              closeModal();
+              toast("Downloading rotator build…");
+              await runInstallerWithProgress(res, lbl);
+            },
+          },
+        ],
+      });
+    } catch {
+      lbl.textContent = "Couldn't reach rotator build right now.";
+      toast("Couldn't find a testing rotator build.");
+    }
+  });
+}
+
+function openWhatsNewModal(manual = false) {
+  openModal({
+    title: APP_WHATS_NEW.headline,
+    html: `
+      <div class="whats-new-badge">v${esc(state.appVersion)}</div>
+      <ul class="whats-new-list">
+        ${APP_WHATS_NEW.items.map((item) => `<li>${esc(item)}</li>`).join("")}
+      </ul>
+    `,
+    actions: [{ label: manual ? "Close" : "Got It", cls: "btn-primary", onClick: closeModal }],
+  });
+}
+
+function openRemoteNoticeModal(notice) {
+  const isForce = notice.type === "force_update";
+  const actions = [];
+  if (!isForce) {
+    actions.push({
+      label: "Dismiss",
+      cls: "btn-ghost",
+      onClick: async () => {
+        if (notice.dismissible !== false && !state.dismissedNotices.includes(notice.id)) {
+          state.dismissedNotices.push(notice.id);
+          await saveStore("dismissedNotices", state.dismissedNotices);
+        }
+        closeModal();
+      },
+    });
+  }
+  if (notice.actionUrl || notice.type === "force_update" || notice.type === "soft_update") {
+    actions.push({
+      label: notice.actionLabel || (isForce ? "Update Now" : "Open"),
+      cls: "btn-primary",
+      onClick: async () => {
+        if (notice.actionUrl) {
+          invoke("open_external_url", { url: notice.actionUrl }).catch(() => {});
+          if (!isForce) closeModal();
+        } else {
+          toast("Checking for update…");
+          try {
+            const res = await invoke("check_app_update");
+            if (res.hasUpdate || res.downloadUrl) {
+              await invoke("install_app_update", {
+                expectedSha256: res.sha256 || "",
+                downloadUrl: res.downloadUrl || null,
+                assetName: res.assetName || null,
+              });
+            } else {
+              toast("No update package found yet.");
+            }
+          } catch {
+            toast("Couldn't download update right now.");
+          }
+        }
+      },
+    });
+  } else if (!actions.length) {
+    actions.push({ label: "OK", cls: "btn-primary", onClick: closeModal });
+  }
+  openModal({
+    title: notice.title || (isForce ? "Update Required" : "Announcement"),
+    html: `<p style="margin:0;color:#DDE0EA;font-size:13.5px;line-height:1.55;white-space:pre-line">${esc(notice.message || "")}</p>`,
+    actions,
+    dismissible: !isForce,
+  });
+}
+
+async function runStartupNotices() {
+  const notice = await fetchRemoteNotice("movies-desktop", state.appVersion).catch(() => null);
+  if (notice && notice.type === "force_update") {
+    openRemoteNoticeModal(notice);
+    return;
+  }
+  if (state.lastSeenVersion !== state.appVersion) {
+    state.lastSeenVersion = state.appVersion;
+    await saveStore("lastSeenVersion", state.appVersion);
+    openWhatsNewModal(false);
+    return;
+  }
+  if (notice && !state.dismissedNotices.includes(notice.id)) {
+    openRemoteNoticeModal(notice);
+  }
 }
 
 async function completeSimklToken(accessToken) {
@@ -2553,8 +3091,183 @@ function showOpeningAdvisory(title) {
   }, 4200);
 }
 
+function fmtSpeed(bps) {
+  if (!bps || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+  return `${Math.round(bps / 1024)} KB/s`;
+}
+
+function resetSlowBufferState() {
+  state.player.lastBufferStartAt = 0;
+  state.player.slowBuffer = {
+    since: 0,
+    shown: false,
+    dismissed: false,
+    downloading: false,
+    downloadKey: null,
+    offlinePath: null,
+    speedBps: 0,
+    peers: 0,
+    reason: "",
+  };
+  renderSlowBufferBar();
+}
+
+function getSlowBufferMessage() {
+  const p = state.player;
+  const sb = p.slowBuffer;
+  if (!p.active || !sb || !sb.shown || sb.dismissed) return null;
+  if (sb.offlinePath) return "Offline copy is ready for smooth playback.";
+  if (sb.downloading) {
+    const dl = state.downloads.find((d) => d.key === sb.downloadKey);
+    const pct = dl?.progress?.total > 0 ? Math.min(99, Math.round((dl.progress.bytes / dl.progress.total) * 100)) : 0;
+    return pct > 0 ? `Downloading offline copy… ${pct}%` : "Downloading offline copy in background…";
+  }
+  const showSpeed = sb.speedBps > 0 && sb.speedBps < 1024 * 1024;
+  return showSpeed
+    ? `Buffering slowly (${fmtSpeed(sb.speedBps)}). Download for smooth playback?`
+    : "Taking a while to buffer. Download instead for smooth playback?";
+}
+
+function evaluateSlowBuffering(isStalled, speedBps = 0, peers = 0) {
+  const p = state.player;
+  const sb = p.slowBuffer;
+  if (!p.active || p.offlinePath || p.errorText || sb.offlinePath) return;
+  if (speedBps > 0) sb.speedBps = speedBps;
+  if (peers >= 0) sb.peers = peers;
+  if (!isStalled) {
+    sb.since = 0;
+    if (sb.shown && !sb.downloading && !sb.offlinePath) {
+      sb.shown = false;
+      renderSlowBufferBar();
+      if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+    }
+    return;
+  }
+  const now = Date.now();
+  if (!sb.since) sb.since = now;
+  if (sb.dismissed || sb.shown) return;
+  const elapsed = now - sb.since;
+  const threshold = sb.speedBps >= 1024 * 1024 ? 28000 : (sb.speedBps > 0 && sb.speedBps < 320 * 1024 ? 11000 : 16000);
+  if (elapsed >= threshold) {
+    sb.shown = true;
+    renderSlowBufferBar();
+    if (p.fullscreen) pulseFullscreenDeck();
+  }
+}
+
+function renderSlowBufferBar() {
+  const bar = $("slow-buffer-bar");
+  if (!bar) return;
+  const p = state.player;
+  const sb = p.slowBuffer;
+  const msg = getSlowBufferMessage();
+  if (!msg || !p.active || p.minimized || p.fullscreen) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.toggle("ready", !!sb.offlinePath);
+  const actLabel = sb.offlinePath ? "Play Offline Copy" : (sb.downloading ? "Downloading…" : "Download Instead");
+  const actCls = sb.offlinePath ? "btn-green btn-sm" : "btn-primary btn-sm";
+  bar.innerHTML = `
+    <span class="slow-buffer-msg">${esc(msg)}</span>
+    <div class="slow-buffer-actions">
+      <button id="slow-bar-dl" class="${actCls}" ${sb.downloading && !sb.offlinePath ? "disabled" : ""}>${esc(actLabel)}</button>
+      ${!sb.offlinePath ? `<button id="slow-bar-src" class="btn-ghost btn-sm">Switch Source</button>` : ""}
+      <button id="slow-bar-close" class="icon-muted-btn" style="width:28px;height:28px" title="Dismiss">${svgIcon("close", 16)}</button>
+    </div>
+  `;
+  bar.classList.remove("hidden");
+  bar.querySelector("#slow-bar-dl")?.addEventListener("click", () => {
+    if (sb.offlinePath) switchToSlowOfflineCopy();
+    else promoteActiveStreamToDownload();
+  });
+  bar.querySelector("#slow-bar-src")?.addEventListener("click", () => openPlayerSheet("sources"));
+  bar.querySelector("#slow-bar-close")?.addEventListener("click", () => {
+    sb.dismissed = true;
+    bar.classList.add("hidden");
+    if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+  });
+}
+
+async function promoteActiveStreamToDownload() {
+  const p = state.player;
+  const sb = p.slowBuffer;
+  if (!p.active || !p.title || sb.downloading) return;
+  const src = p.selectedSource || p.sources[p.sourceIdx];
+  if (!src) { toast("No active stream to download."); return; }
+  const ep = p.episode;
+  const key = ep ? `${p.title.imdbId}_s${ep.season}_e${ep.episode}` : `${p.title.imdbId}_movie`;
+  state.vaultMeta[p.title.imdbId] = p.title;
+  saveStore("vaultMeta", state.vaultMeta);
+  const item = {
+    key,
+    seriesId: p.title.imdbId,
+    title: p.title.title,
+    kind: p.title.kind,
+    poster: p.title.poster,
+    season: ep ? ep.season : null,
+    episode: ep ? ep.episode : null,
+    episodeTitle: ep ? ep.title : null,
+    state: "QUEUED",
+    message: "Saving offline copy…",
+    filePath: null,
+    progress: null,
+    coveredEpisodes: p.coverage?.isRemapped ? p.coverage.episodes : [],
+    segmentLabel: p.coverage?.segmentLabel || null,
+    sourceKey: streamDedupKey(src),
+    requestedAt: Date.now(),
+    metadata: {},
+  };
+  sb.downloading = true;
+  sb.downloadKey = key;
+  sb.shown = true;
+  sb.dismissed = false;
+  renderSlowBufferBar();
+  if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+  try {
+    if (p.torrentId != null) {
+      await invoke("vault_promote_stream_download", { item });
+    } else {
+      await invoke("vault_start_download", {
+        item,
+        magnetUri: streamMagnet(src),
+        directUrl: src.url && src.url.startsWith("https://") ? src.url : null,
+        fileIdx: src.fileIdx ?? null,
+        filenameHint: src.behaviorHints?.filename || null,
+      });
+    }
+    toast("Downloading offline copy in background!");
+    refreshDownloads();
+  } catch (e) {
+    sb.downloading = false;
+    renderSlowBufferBar();
+    toast(`Couldn't start download: ${e}`);
+  }
+}
+
+async function switchToSlowOfflineCopy() {
+  const p = state.player;
+  const offlinePath = p.slowBuffer?.offlinePath || p.offlinePath;
+  if (!p.active || !offlinePath) return;
+  const resumePos = Math.max(0, p.mpv.position || 0);
+  flushProgressNow();
+  if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
+  await invoke("torrent_stop_stream").catch(() => {});
+  p.torrentId = null;
+  p.selectedSource = null;
+  p.offlinePath = offlinePath;
+  resetSlowBufferState();
+  await invoke("mpv_load", { url: offlinePath, startSeconds: resumePos }).catch(() => {});
+  await invoke("mpv_set_speed", { speed: p.mpv.speed || state.settings.defaultSpeed || 1.0 }).catch(() => {});
+  toast("Switched to saved offline copy!");
+  if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+}
+
 async function startPlayback(title, episode = null) {
   const p = state.player;
+  flushProgressNow();
+  closePlayerSheet();
   const sid = (p.sessionId = (p.sessionId || 0) + 1);
   clearNextCountdown();
   if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
@@ -2587,13 +3300,33 @@ async function startPlayback(title, episode = null) {
   p.extSubs = [];
   p.activeExtSubUrl = null;
   p.errorText = null;
+  p.upNextDismissed = false;
+  p.lastContextKey = "";
+  p.lastSegKey = "";
+  p.hadIntroWakeKey = "";
   p.loadingText = "Finding fastest video source…";
   p.loadingSub = "";
   p.prebufferPct = 0;
-  p.mpv = { ...p.mpv, ready: false, position: 0, duration: 0, buffered: 0, eof: false, paused: false, speed: state.settings.defaultSpeed || 1.0 };
+  p.mpv = { ...p.mpv, ready: false, position: 0, duration: 0, buffered: 0, eof: false, paused: false, buffering: false, speed: state.settings.defaultSpeed || 1.0 };
+  $("seekbar-segments").innerHTML = "";
+  resetSlowBufferState();
 
   updateWatchOverlayUI();
   renderWatchDrawer();
+  syncSmtcMetadata(true);
+
+  // Fetch skip segments & external subtitles for BOTH offline and online playback!
+  findIntroSegments(title, episode).then((segs) => {
+    if (state.player.sessionId === sid && state.player.title?.imdbId === title.imdbId && state.player.episode?.id === episode?.id) {
+      p.segments = segs;
+      renderSeekbarSegments();
+    }
+  }).catch(() => {});
+  findSubtitles(title, episode).then((subs) => {
+    if (state.player.sessionId === sid && state.player.title?.imdbId === title.imdbId && state.player.episode?.id === episode?.id) {
+      p.extSubs = subs;
+    }
+  }).catch(() => {});
 
   const dlKey = episode ? `${title.imdbId}_s${episode.season}_e${episode.episode}` : `${title.imdbId}_movie`;
   const offline = await invoke("vault_get_completed", {
@@ -2617,22 +3350,12 @@ async function startPlayback(title, episode = null) {
     p.loadingText = "Opening saved offline file…";
     updateWatchOverlayUI();
     renderWatchDrawer();
+    syncSmtcMetadata(true);
     await loadIntoMpv(offline.filePath, sid);
     return;
   }
 
   p.offlinePath = null;
-  findIntroSegments(title, episode).then((segs) => {
-    if (state.player.title?.imdbId === title.imdbId && state.player.episode?.id === episode?.id) {
-      p.segments = segs;
-      renderSeekbarSegments();
-    }
-  });
-  findSubtitles(title, episode).then((subs) => {
-    if (state.player.title?.imdbId === title.imdbId && state.player.episode?.id === episode?.id) {
-      p.extSubs = subs;
-    }
-  });
 
   try {
     const sources = await findSources(title, episode, state.settings.preferredQuality);
@@ -2661,6 +3384,8 @@ async function openSourceAtIndex(idx, userPicked = false) {
   p.attemptedIndices.add(idx);
   p.errorText = null;
   p.prebufferPct = 5;
+  resetSlowBufferState();
+  p.lastBufferStartAt = Date.now();
   if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
 
   if (userPicked && p.title) {
@@ -2684,6 +3409,7 @@ async function openSourceAtIndex(idx, userPicked = false) {
   }
   p.coverage = cov;
   renderWatchDrawer();
+  syncSmtcMetadata(true);
 
   try {
     if (src.url && src.url.startsWith("https://")) {
@@ -2715,14 +3441,23 @@ async function openSourceAtIndex(idx, userPicked = false) {
       p.statsInterval = setInterval(async () => {
         if (p.sessionId !== sid || !p.active || p.torrentId == null) return;
         const st = await invoke("torrent_stream_stats", { torrentId: p.torrentId }).catch(() => null);
-        if (st && !p.mpv.ready && p.sessionId === sid && p.active) {
+        if (!st || p.sessionId !== sid || !p.active) return;
+        const speedBps = Math.max(0, Math.round((st.downloadSpeedMbps || 0) * 1024 * 1024));
+        const peers = Number(st.peers || 0);
+        if (!p.mpv.ready) {
           p.prebufferPct = Math.min(99, Math.round(st.percent || 0));
-          p.loadingText = p.prebufferPct > 0 ? `Buffering… ${p.prebufferPct}%` : "Preparing playback…";
-          p.loadingSub = "";
+          p.loadingText = p.prebufferPct > 0 ? `Buffering… (${p.prebufferPct}%)` : "Preparing playback…";
+          const subParts = [];
+          if (speedBps > 0) subParts.push(fmtSpeed(speedBps));
+          if (peers > 0) subParts.push(`${peers} ${peers === 1 ? "peer" : "peers"}`);
+          p.loadingSub = subParts.join(" · ");
           $("video-status-text").textContent = p.loadingText;
-          $("video-status-sub").textContent = "";
+          $("video-status-sub").textContent = p.loadingSub;
           $("video-prebuffer-wrap").classList.remove("hidden");
           $("video-prebuffer-fill").style.width = `${p.prebufferPct}%`;
+          evaluateSlowBuffering(true, speedBps, peers);
+        } else {
+          evaluateSlowBuffering(Boolean(p.mpv.buffering && !p.mpv.paused), speedBps, peers);
         }
       }, 1000);
       await loadIntoMpv(info.streamUrl, sid);
@@ -2762,6 +3497,7 @@ async function loadIntoMpv(urlOrPath, sid = state.player.sessionId) {
 
 async function closePlayer() {
   const p = state.player;
+  flushProgressNow();
   p.sessionId = (p.sessionId || 0) + 1;
   if (p.clip?.exporting) invoke("mpv_cancel_clip").catch(() => {});
   closeClipStudio();
@@ -2771,6 +3507,8 @@ async function closePlayer() {
   if (p.fsHideTimer) { clearTimeout(p.fsHideTimer); p.fsHideTimer = null; }
   p.active = false;
   p.minimized = false;
+  resetSlowBufferState();
+  clearSmtc();
   if (p.pip) {
     p.pip = false;
     setPipHudVisible(false);
@@ -2779,6 +3517,7 @@ async function closePlayer() {
   if (p.fullscreen) {
     p.fullscreen = false;
     setFsHudVisible(false);
+    invoke("mpv_set_fullscreen_flag", { fullscreen: false }).catch(() => {});
   }
   await invoke("mpv_stop").catch(() => {});
   await invoke("torrent_stop_stream").catch(() => {});
@@ -2789,6 +3528,7 @@ async function closePlayer() {
 async function minimizePlayer(mini) {
   const p = state.player;
   if (!p.active) return;
+  flushProgressNow();
   if (mini && p.clip?.exporting) {
     toast("Wait for clip export to finish first.");
     return;
@@ -2827,6 +3567,7 @@ async function togglePip(force) {
   if (next && p.fullscreen) {
     p.fullscreen = false;
     setFsHudVisible(false);
+    invoke("mpv_set_fullscreen_flag", { fullscreen: false }).catch(() => {});
   }
   p.pip = next;
   if (!next) {
@@ -2854,6 +3595,7 @@ function buildPipHudPayload() {
     duration: s.duration || 0,
     buffered: s.buffered || 0,
     paused: !!s.paused,
+    buffering: !!s.buffering,
     volume: s.volume ?? 100,
     muted: !!s.muted,
   };
@@ -2895,6 +3637,7 @@ function buildFsHudPayload() {
     duration: s.duration || 0,
     buffered: s.buffered || 0,
     paused: !!s.paused,
+    buffering: !!s.buffering,
     ready: !!s.ready,
     volume: s.volume ?? 100,
     muted: !!s.muted,
@@ -2903,6 +3646,9 @@ function buildFsHudPayload() {
     segments: p.segments || [],
     activeSkipLabel,
     upNextLabel,
+    slowBufferMsg: getSlowBufferMessage(),
+    slowDownloading: !!p.slowBuffer?.downloading,
+    slowOfflineReady: !!p.slowBuffer?.offlinePath,
   };
 }
 
@@ -2917,6 +3663,7 @@ function setFsHudVisible(visible) {
   const show = Boolean(visible && p.active && p.fullscreen && !p.minimized && !p.pip && !modalOrSheet);
   p.fsHudVisible = show;
   invoke("fs_hud_set_visible", { visible: show }).catch(() => {});
+  $("fullscreen-thin-progress")?.classList.toggle("hidden", !(state.settings.persistentProgress && p.fullscreen && !show && !p.minimized && !p.pip));
   if (show) emitFsHudState();
 }
 
@@ -2940,6 +3687,7 @@ async function toggleFullscreen(force) {
   const next = typeof force === "boolean" ? force : !p.fullscreen;
   if (next && p.clip) return;
   p.fullscreen = next;
+  invoke("mpv_set_fullscreen_flag", { fullscreen: next }).catch(() => {});
   if (!next) {
     if (p.fsHideTimer) { clearTimeout(p.fsHideTimer); p.fsHideTimer = null; }
     setFsHudVisible(false);
@@ -2957,44 +3705,104 @@ function clearNextCountdown() {
   p.nextCountdown = null;
 }
 
+function clampSegmentEnd(seg, dur) {
+  if (!seg) return 0;
+  if (seg.type === "outro" && dur > 5) {
+    return Math.min(seg.end, Math.max(seg.start + 1, dur - 2));
+  }
+  return seg.end;
+}
+
 function handleMpvStateUpdate(snap) {
   const p = state.player;
   if (!p.active) return;
   const wasReady = p.mpv.ready;
+  const wasPaused = p.mpv.paused;
   p.mpv = snap;
+
+  if (snap.error && !p.errorText) {
+    if (!p.offlinePath && p.attemptedIndices.size < 4) {
+      const nextIdx = p.sources.findIndex((_, i) => !p.attemptedIndices.has(i));
+      if (nextIdx >= 0) {
+        p.loadingText = "Source failed, trying another…";
+        p.loadingSub = "";
+        updateWatchOverlayUI();
+        const sid = p.sessionId;
+        setTimeout(() => { if (p.active && p.sessionId === sid) openSourceAtIndex(nextIdx); }, 550);
+        return;
+      }
+    }
+    p.errorText = typeof snap.error === "string" ? snap.error : "Playback error. Try another source.";
+    updateWatchOverlayUI();
+    return;
+  }
 
   if (snap.ready && !wasReady) {
     p.loadingText = "";
     p.errorText = null;
+    evaluateSlowBuffering(false);
     updateWatchOverlayUI();
     showOpeningAdvisory(p.title);
+    renderSeekbarSegments();
+    syncSmtcMetadata(true);
     syncMpvRect(true);
     if (p.fullscreen) pulseFullscreenDeck();
   }
-
-  const timeCombined = $("time-combined");
-  if (timeCombined) {
-    const rightTime = p.showRemaining && snap.duration > 0
-      ? `-${fmtTime(Math.max(0, snap.duration - snap.position))}`
-      : fmtTime(snap.duration);
-    timeCombined.textContent = `${fmtTime(snap.position)} / ${rightTime}`;
+  if (snap.paused && !wasPaused && snap.ready) {
+    flushProgressNow();
   }
-  const pct = snap.duration > 0 ? Math.min(100, (snap.position / snap.duration) * 100) : 0;
-  const bufPct = snap.duration > 0 ? Math.min(100, (snap.buffered / snap.duration) * 100) : 0;
-  $("seekbar-progress").style.width = `${pct}%`;
-  $("seekbar-buffered").style.width = `${bufPct}%`;
-  $("seekbar-thumb").style.left = `${pct}%`;
-  $("mini-progress-bar").style.width = `${pct}%`;
-  $("fullscreen-thin-buf").style.width = `${bufPct}%`;
-  $("fullscreen-thin-fill").style.width = `${pct}%`;
+
+  if (!p.scrubbing) {
+    const timeCombined = $("time-combined");
+    if (timeCombined) {
+      const rightTime = p.showRemaining && snap.duration > 0
+        ? `-${fmtTime(Math.max(0, snap.duration - snap.position))}`
+        : fmtTime(snap.duration);
+      timeCombined.textContent = `${fmtTime(snap.position)} / ${rightTime}`;
+    }
+    const pct = snap.duration > 0 ? Math.min(100, (snap.position / snap.duration) * 100) : 0;
+    const bufPct = snap.duration > 0 ? Math.min(100, (snap.buffered / snap.duration) * 100) : 0;
+    $("seekbar-progress").style.width = `${pct}%`;
+    $("seekbar-buffered").style.width = `${bufPct}%`;
+    $("seekbar-thumb").style.left = `${pct}%`;
+    $("mini-progress-bar").style.width = `${pct}%`;
+    $("fullscreen-thin-buf").style.width = `${bufPct}%`;
+    $("fullscreen-thin-fill").style.width = `${pct}%`;
+  }
 
   const playSvg = snap.paused ? ICONS.play : ICONS.pause;
+  const theaterBuf = Boolean(snap.ready && snap.buffering && !snap.paused);
+  $("player-play-spinner")?.classList.toggle("hidden", !theaterBuf);
+  $("ic-play-pause").classList.toggle("hidden", theaterBuf);
   $("ic-play-pause").innerHTML = playSvg;
   $("mini-play-icon").innerHTML = playSvg;
   const miniBuf = !snap.ready || !!snap.buffering;
   $("mini-buf-spinner").classList.toggle("hidden", !miniBuf);
   $("mini-play-icon").classList.toggle("hidden", miniBuf);
   $("ic-volume").innerHTML = snap.muted || snap.volume <= 0 ? ICONS.volumeOff : ICONS.volumeUp;
+
+  if (snap.ready && p.torrentId == null) {
+    evaluateSlowBuffering(Boolean(snap.buffering && !snap.paused), 0, 0);
+  }
+  if (snap.duration > 0 && p.segments.length) renderSeekbarSegments();
+  syncSmtcPlayback(snap);
+
+  // Reset _skipped if user seeks back before an intro segment
+  for (const s of p.segments || []) {
+    if (s._skipped && snap.position < Math.max(0, s.start - 2)) s._skipped = false;
+  }
+
+  // Wake fullscreen HUD once when entering a skippable segment
+  const activeSeg = (p.segments || []).find((s) => snap.position >= s.start && snap.position < s.end);
+  if (activeSeg && p.fullscreen) {
+    const segWakeKey = `${Math.round(activeSeg.start)}-${Math.round(activeSeg.end)}`;
+    if (p.hadIntroWakeKey !== segWakeKey) {
+      p.hadIntroWakeKey = segWakeKey;
+      pulseFullscreenDeck();
+    }
+  } else if (!activeSeg) {
+    p.hadIntroWakeKey = "";
+  }
 
   updateContextBanner();
   if (p.clip) updateClipStudioPlayhead(snap);
@@ -3005,7 +3813,7 @@ function handleMpvStateUpdate(snap) {
     const intro = p.segments.find((s) => s.type === "intro" && snap.position >= s.start && snap.position < s.end - 1);
     if (intro && !intro._skipped) {
       intro._skipped = true;
-      invoke("mpv_seek", { seconds: intro.end }).catch(() => {});
+      invoke("mpv_seek", { seconds: clampSegmentEnd(intro, snap.duration) }).catch(() => {});
     }
   }
 
@@ -3013,14 +3821,14 @@ function handleMpvStateUpdate(snap) {
     recordPlaybackProgress(snap.position, snap.duration);
   }
 
-  if (snap.eof && state.settings.autoplay && p.nextCountdown == null) {
+  if (snap.eof && state.settings.autoplay && p.nextCountdown == null && !p.upNextDismissed) {
     const seasonEps = p.episode ? (p.title?.episodes || []).filter((e) => e.season === p.episode.season) : [];
     const cachedGroups = p.episode ? getCachedSeasonGroups(p.title.imdbId, p.episode.season, seasonEps) : [];
     const nextEp = resolveNextEpisode(p.title?.episodes || [], p.episode, p.coverage, cachedGroups);
     if (nextEp) {
       p.nextCountdown = 8;
       updateContextBanner();
-      if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+      if (p.fullscreen) pulseFullscreenDeck();
       p.nextTimer = setInterval(() => {
         if (!p.active || p.nextCountdown == null) { clearNextCountdown(); return; }
         p.nextCountdown--;
@@ -3037,13 +3845,21 @@ function handleMpvStateUpdate(snap) {
 }
 
 let lastProgressPersistAt = 0;
-function recordPlaybackProgress(posSec, durSec) {
+function flushProgressNow() {
+  const p = state.player;
+  if (!p.active || !p.title || !p.mpv?.ready) return;
+  if (p.mpv.duration > 5 && p.mpv.position > 1) {
+    recordPlaybackProgress(p.mpv.position, p.mpv.duration, true);
+  }
+}
+
+function recordPlaybackProgress(posSec, durSec, force = false) {
   const p = state.player;
   if (state.settings.doNotTrackMature && isMatureTitle(p.title)) return;
   if (!state.settings.reportProgress && !state.settings.rememberPosition) return;
   const now = Date.now();
   const completed = posSec >= durSec * (state.settings.completionPct / 100);
-  if (!completed && now - lastProgressPersistAt < 4000) return;
+  if (!force && !completed && now - lastProgressPersistAt < 4000) return;
   lastProgressPersistAt = now;
 
   const acc = activeSimkl();
@@ -3106,7 +3922,9 @@ function updateWatchOverlayUI() {
     p.fullscreen = false;
     if (p.fsHideTimer) { clearTimeout(p.fsHideTimer); p.fsHideTimer = null; }
     setFsHudVisible(false);
+    invoke("mpv_set_fullscreen_flag", { fullscreen: false }).catch(() => {});
   }
+  $("fullscreen-thin-progress")?.classList.toggle("hidden", !(state.settings.persistentProgress && p.fullscreen && !p.fsHudVisible && !p.minimized && !p.pip));
   $("watch-overlay").classList.toggle("hidden", !p.active || p.minimized);
   $("watch-overlay").classList.toggle("fullscreen-mode", !!p.fullscreen);
   $("left-rail").classList.toggle("hidden", p.active && p.fullscreen && !p.minimized);
@@ -3151,6 +3969,7 @@ function updateWatchOverlayUI() {
   $("btn-player-prev").classList.toggle("hidden", !prevEp);
 
   updateWatchTitlesAndParts();
+  renderSlowBufferBar();
   requestAnimationFrame(() => syncMpvRect(true));
 }
 
@@ -3175,12 +3994,18 @@ function updateWatchTitlesAndParts() {
 function updateContextBanner() {
   const p = state.player;
   const banner = $("player-context-banner");
-  if (!p.active || p.minimized) { banner.classList.add("hidden"); return; }
+  if (!p.active || p.minimized) {
+    if (p.lastContextKey !== "") { p.lastContextKey = ""; banner.classList.add("hidden"); }
+    return;
+  }
 
   const seasonEps = p.episode ? (p.title?.episodes || []).filter((e) => e.season === p.episode.season) : [];
   const cachedGroups = p.episode ? getCachedSeasonGroups(p.title.imdbId, p.episode.season, seasonEps) : [];
   const nextEp = resolveNextEpisode(p.title?.episodes || [], p.episode, p.coverage, cachedGroups);
   if (p.nextCountdown != null && nextEp) {
+    const key = `upnext:${nextEp.id}:${p.nextCountdown}`;
+    if (p.lastContextKey === key) return;
+    p.lastContextKey = key;
     const nextCov = getCachedCoverageForAnchor(p.title.imdbId, nextEp.season, nextEp.episode);
     const nextSet = getSetNumberForAnchor(p.title.imdbId, nextEp.season, nextEp.episode, seasonEps);
     const nextText = nextCov && nextCov.isRemapped
@@ -3200,12 +4025,21 @@ function updateContextBanner() {
       </div>
     `;
     banner.querySelector("#ctx-play-next").addEventListener("click", () => { clearNextCountdown(); startPlayback(p.title, nextEp); });
-    banner.querySelector("#ctx-cancel-next").addEventListener("click", () => { clearNextCountdown(); updateContextBanner(); });
+    banner.querySelector("#ctx-cancel-next").addEventListener("click", () => {
+      p.upNextDismissed = true;
+      clearNextCountdown();
+      p.lastContextKey = "";
+      updateContextBanner();
+      if (p.fullscreen && p.fsHudVisible) emitFsHudState();
+    });
     return;
   }
 
   const activeSeg = p.segments.find((s) => p.mpv.position >= s.start && p.mpv.position < s.end);
   if (activeSeg) {
+    const key = `seg:${Math.round(activeSeg.start)}-${Math.round(activeSeg.end)}:${activeSeg.action || ""}`;
+    if (p.lastContextKey === key) return;
+    p.lastContextKey = key;
     banner.classList.remove("hidden");
     banner.innerHTML = `
       <button class="skip-white-btn" id="ctx-skip-seg">
@@ -3213,22 +4047,33 @@ function updateContextBanner() {
         <span>${esc(String(activeSeg.action || "SKIP INTRO").toUpperCase())}</span>
       </button>
     `;
-    banner.querySelector("#ctx-skip-seg").addEventListener("click", () => invoke("mpv_seek", { seconds: activeSeg.end }).catch(() => {}));
+    banner.querySelector("#ctx-skip-seg").addEventListener("click", () => {
+      invoke("mpv_seek", { seconds: clampSegmentEnd(activeSeg, p.mpv.duration) }).catch(() => {});
+    });
     return;
   }
-  banner.classList.add("hidden");
+  if (p.lastContextKey !== "") {
+    p.lastContextKey = "";
+    banner.classList.add("hidden");
+  }
 }
 
 function renderSeekbarSegments() {
   const p = state.player;
+  const dur = p.mpv.duration || 0;
+  const key = dur > 0 && p.segments.length
+    ? `${Math.round(dur)}:${p.segments.map((s) => `${Math.round(s.start)}-${Math.round(s.end)}`).join(",")}`
+    : "";
+  if (key === p.lastSegKey) return;
+  p.lastSegKey = key;
   const host = $("seekbar-segments");
   host.innerHTML = "";
-  if (!p.mpv.duration || !p.segments.length) return;
+  if (!dur || !p.segments.length) return;
   for (const s of p.segments) {
     const d = document.createElement("div");
     d.className = "seekbar-seg-mark";
-    d.style.left = `${(s.start / p.mpv.duration) * 100}%`;
-    d.style.width = `${Math.max(0.5, ((s.end - s.start) / p.mpv.duration) * 100)}%`;
+    d.style.left = `${(s.start / dur) * 100}%`;
+    d.style.width = `${Math.max(0.5, ((s.end - s.start) / dur) * 100)}%`;
     host.appendChild(d);
   }
 }
@@ -3303,7 +4148,18 @@ function renderWatchDrawer() {
     }
 
     const eps = p.title.episodes.filter((e) => e.season === season && e.available);
-    const cached = getCachedSeasonCoverages(p.title.imdbId, season) || new Map();
+    const cachedRaw = getCachedSeasonCoverages(p.title.imdbId, season);
+    if (!cachedRaw && eps.length >= 2) {
+      const probeTitle = p.title;
+      const probeSeason = season;
+      resolveSeasonEpisodeGroups(probeTitle, probeSeason, eps, state.settings.preferredQuality, state.downloads, () => {
+        if (state.player.active && state.player.title?.imdbId === probeTitle.imdbId && state.player.drawerSeason === probeSeason) {
+          renderWatchDrawer();
+          updateWatchTitlesAndParts();
+        }
+      });
+    }
+    const cached = cachedRaw || new Map();
     const groups = buildEpisodeCardGroups(eps, cached);
     const inSetSeason = groups.some((g) => g.isCombined);
 
@@ -3312,6 +4168,7 @@ function renderWatchDrawer() {
     heading.textContent = `${inSetSeason ? "Sets" : "Episodes"} (${groups.length})`;
     host.appendChild(heading);
 
+    let nowRow = null;
     groups.forEach((group, groupIdx) => {
       const setNum = groupIdx + 1;
       const cardEps = group.episodes;
@@ -3320,8 +4177,11 @@ function renderWatchDrawer() {
         group.playEpisode.id === p.episode.id ||
         (p.coverage?.isRemapped && group.coverage?.fileEpisodes?.join(",") === p.coverage.fileEpisodes.join(","))
       );
+      const isSavedOffline = findDownloadForEpisode(p.title.imdbId, group.playEpisode.season, group.playEpisode.episode)?.state === "COMPLETE";
+      const isWatched = cardEps.every((e) => !!state.progress[progressKey(p.title.refKey, e.season, e.episode)]?.completed);
       const row = document.createElement("div");
       row.className = `drawer-ep ${isNow ? "now" : ""}`;
+      if (isNow) nowRow = row;
       if (isCombined) {
         row.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
@@ -3334,7 +4194,9 @@ function renderWatchDrawer() {
               <div class="drawer-ep-thumb">
                 <img src="${esc(ep.thumbnail || p.title.backdrop || p.title.poster || "")}" loading="lazy" alt="" />
                 <span class="ep-num-tag">E${ep.episode}</span>
+                ${idx === 0 && isWatched ? `<span class="drawer-watched-badge">✓</span>` : ""}
                 ${idx === 0 && isNow ? `<span class="drawer-ep-badge">NOW</span>` : ""}
+                ${idx === 0 && isSavedOffline ? `<span class="drawer-dl-badge">SAVED</span>` : ""}
               </div>
               <div style="flex:1;min-width:0">
                 <div style="font-size:13px;font-weight:700;line-height:1.35;color:${isNow ? "var(--accent)" : "#fff"}">${ep.episode}. ${esc(ep.title)}</div>
@@ -3349,7 +4211,9 @@ function renderWatchDrawer() {
           <div class="drawer-ep-top">
             <div class="drawer-ep-thumb">
               <img src="${esc(ep.thumbnail || p.title.backdrop || p.title.poster || "")}" loading="lazy" alt="" />
+              ${isWatched ? `<span class="drawer-watched-badge">✓</span>` : ""}
               ${isNow ? `<span class="drawer-ep-badge">NOW</span>` : ""}
+              ${isSavedOffline ? `<span class="drawer-dl-badge">SAVED</span>` : ""}
             </div>
             <div style="flex:1;min-width:0">
               ${inSetSeason ? `<div class="ep-combo-header">Set ${setNum} (E${ep.episode})</div>` : ""}
@@ -3363,16 +4227,20 @@ function renderWatchDrawer() {
       row.addEventListener("click", () => { if (!isNow) startPlayback(p.title, group.playEpisode); });
       host.appendChild(row);
     });
+    if (nowRow) {
+      requestAnimationFrame(() => nowRow.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    }
   }
 }
 
 // ============================================================================
 // Unified Right-Side Slide-In Playback Settings Sheet (Matches Android!) + Modals
 // ============================================================================
-function openModal({ title, html, actions = [], onMount = null }) {
+function openModal({ title, html, actions = [], onMount = null, dismissible = true }) {
   if (state.player.fullscreen) setFsHudVisible(false);
   const root = $("modal-root");
   root.classList.remove("hidden");
+  root.dataset.locked = dismissible ? "0" : "1";
   root.innerHTML = `
     <div class="modal-card">
       <h3 class="modal-title">${esc(title)}</h3>
@@ -3381,14 +4249,16 @@ function openModal({ title, html, actions = [], onMount = null }) {
     </div>
   `;
   actions.forEach((a, i) => root.querySelector(`[data-act="${i}"]`)?.addEventListener("click", a.onClick));
-  root.onclick = (e) => { if (e.target === root) closeModal(); };
+  root.onclick = (e) => { if (dismissible && e.target === root) closeModal(); };
   if (onMount) onMount(root);
   syncMpvRect(true);
 }
 
 function closeModal() {
-  $("modal-root").classList.add("hidden");
-  $("modal-root").innerHTML = "";
+  const root = $("modal-root");
+  root.dataset.locked = "0";
+  root.classList.add("hidden");
+  root.innerHTML = "";
   syncMpvRect(true);
   if (state.player.active && state.player.fullscreen) pulseFullscreenDeck();
 }
@@ -3744,6 +4614,8 @@ function openPlayerSheet(focusSection = null) {
   const p = state.player;
   const s = state.settings;
   const root = $("player-sheet-root");
+  const alreadyOpen = !root.classList.contains("hidden");
+  const prevScroll = alreadyOpen ? (root.querySelector("#ps-body")?.scrollTop || 0) : 0;
   const audioTracks = p.mpv.audioTracks || [];
   const embeddedSubs = p.mpv.subTracks || [];
   const extSubs = p.extSubs || [];
@@ -3751,7 +4623,7 @@ function openPlayerSheet(focusSection = null) {
 
   root.classList.remove("hidden");
   root.innerHTML = `
-    <div class="player-sheet">
+    <div class="player-sheet" style="${alreadyOpen ? "animation:none" : ""}">
       <div class="player-sheet-header">
         <h3 class="player-sheet-title">Playback Settings</h3>
         <button id="ps-close-btn" class="icon-muted-btn" title="Close">${svgIcon("close", 20)}</button>
@@ -3761,7 +4633,7 @@ function openPlayerSheet(focusSection = null) {
         <div class="sheet-section" id="ps-sec-speed">
           <div class="sheet-sec-label">Playback Speed</div>
           <div class="choice-grid">
-            ${[0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((p.mpv.speed || s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-ps-spd="${sp}">${sp}×</button>`).join("")}
+            ${[0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map((sp) => `<button class="choice-tile ${Math.abs((p.mpv.speed || s.defaultSpeed || 1) - sp) < 0.05 ? "active" : ""}" data-ps-spd="${sp}">${sp}×</button>`).join("")}
           </div>
         </div>
 
@@ -3866,7 +4738,7 @@ function openPlayerSheet(focusSection = null) {
   }));
   root.querySelector("#ps-auto").addEventListener("change", (e) => { s.autoplay = e.target.checked; saveStore("settings", s); });
   root.querySelector("#ps-skip").addEventListener("change", (e) => { s.autoSkipIntro = e.target.checked; saveStore("settings", s); });
-  root.querySelector("#ps-prog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); });
+  root.querySelector("#ps-prog").addEventListener("change", (e) => { s.persistentProgress = e.target.checked; saveStore("settings", s); updateWatchOverlayUI(); });
   root.querySelectorAll("[data-ps-aid]").forEach((b) => b.addEventListener("click", () => {
     const id = parseInt(b.dataset.psAid, 10);
     for (const t of p.mpv.audioTracks || []) t.selected = (t.id === id);
@@ -3897,9 +4769,16 @@ function openPlayerSheet(focusSection = null) {
     }
     closePlayerSheet();
   }));
-  root.querySelector("#ps-src-offline")?.addEventListener("click", () => {
+  root.querySelector("#ps-src-offline")?.addEventListener("click", async () => {
     closePlayerSheet();
-    if (p.offlinePath) { p.selectedSource = null; loadIntoMpv(p.offlinePath); }
+    if (p.offlinePath) {
+      if (p.statsInterval) { clearInterval(p.statsInterval); p.statsInterval = null; }
+      await invoke("torrent_stop_stream").catch(() => {});
+      p.torrentId = null;
+      p.selectedSource = null;
+      resetSlowBufferState();
+      loadIntoMpv(p.offlinePath);
+    }
   });
   root.querySelectorAll("[data-ps-src]").forEach((b) => b.addEventListener("click", () => {
     const i = parseInt(b.dataset.psSrc, 10);
@@ -3913,7 +4792,10 @@ function openPlayerSheet(focusSection = null) {
     openPlayerSheet("sources");
   });
 
-  if (focusSection) {
+  if (alreadyOpen) {
+    const bodyEl = root.querySelector("#ps-body");
+    if (bodyEl) bodyEl.scrollTop = prevScroll;
+  } else if (focusSection) {
     requestAnimationFrame(() => root.querySelector(`#ps-sec-${focusSection}`)?.scrollIntoView({ behavior: "instant", block: "start" }));
   }
   syncMpvRect(true);
@@ -3952,11 +4834,12 @@ function handlePhoneBack() {
   const openSort = document.querySelector(".sort-menu:not(.hidden)");
   if (openSort) { openSort.classList.add("hidden"); return; }
   if (!$("player-sheet-root").classList.contains("hidden")) { closePlayerSheet(); return; }
-  if (!$("modal-root").classList.contains("hidden")) { closeModal(); return; }
+  const modal = $("modal-root");
+  if (!modal.classList.contains("hidden")) { if (modal.dataset.locked !== "1") closeModal(); return; }
   if (state.player.clip) { if (!state.player.clip.exporting) closeClipStudio(); return; }
   if (state.player.active && state.player.pip) { togglePip(false); return; }
   if (state.player.active && state.player.fullscreen) { toggleFullscreen(false); return; }
-  if (state.player.active && !state.player.minimized) { closePlayer(); return; }
+  if (state.player.active && !state.player.minimized) { minimizePlayer(true); return; }
   if (state.detailStack.length > 0) { navigateBack(); return; }
   if (state.player.active && state.player.minimized) { closePlayer(); return; }
   if (state.tab !== "home") { state.tab = "home"; renderCurrentView(); }
@@ -4057,26 +4940,32 @@ function installAndroidInertiaScroll() {
     const elY = activeElY;
     const axis = dragAxis;
     if (performance.now() - lastT > 110) { vx = 0; vy = 0; }
-    const step = () => {
+    const step = (ts) => {
+      const dt = Math.min(34, Math.max(4, ts - lastFrame));
+      lastFrame = ts;
+      const scale = dt / 16.667;
+      const decay = Math.pow(0.93, scale);
       let keep = false;
       if (axis === "x" && elX && Math.abs(vx) > 0.35) {
-        elX.scrollLeft += vx;
-        vx *= 0.93;
+        elX.scrollLeft += vx * scale;
+        vx *= decay;
         keep = true;
       } else if (axis === "y" && elY && Math.abs(vy) > 0.35) {
-        elY.scrollTop += vy;
-        vy *= 0.93;
+        elY.scrollTop += vy * scale;
+        vy *= decay;
         keep = true;
       }
       if (keep) flingRaf = requestAnimationFrame(step);
       else flingRaf = 0;
     };
+    let lastFrame = performance.now();
     if ((axis === "x" && Math.abs(vx) > 0.6) || (axis === "y" && Math.abs(vy) > 0.6)) {
       flingRaf = requestAnimationFrame(step);
     }
   };
   window.addEventListener("mouseup", finishDrag);
   window.addEventListener("mouseleave", finishDrag);
+  window.addEventListener("blur", () => { dragging = false; stopFling(); });
 
   window.addEventListener("click", (e) => {
     if (performance.now() < suppressClickUntil) {
@@ -4085,46 +4974,76 @@ function installAndroidInertiaScroll() {
     }
   }, true);
 
-  // Smooth Android-style momentum wheel inertia (vertical + Shift/horizontal wheel for shelves!)
+  // Smooth dt-normalized Android-style momentum wheel inertia with boundary pass-through
   const wheelVelY = new WeakMap();
   const wheelRafY = new WeakMap();
+  const wheelTsY = new WeakMap();
   const wheelVelX = new WeakMap();
   const wheelRafX = new WeakMap();
+  const wheelTsX = new WeakMap();
+  const normDelta = (val, mode, pageSize) => (mode === 1 ? val * 36 : mode === 2 ? val * pageSize : val);
+  const findScrollableForDelta = (startNode, axis, delta) => {
+    let el = startNode && startNode.nodeType === 1 ? startNode : startNode?.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      const st = getComputedStyle(el);
+      if (axis === "y" && /(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 2) {
+        const atTop = el.scrollTop <= 0 && delta < 0;
+        const atBot = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && delta > 0;
+        if (!atTop && !atBot) return el;
+      }
+      if (axis === "x" && /(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 2) {
+        const atLeft = el.scrollLeft <= 0 && delta < 0;
+        const atRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && delta > 0;
+        if (!atLeft && !atRight) return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  };
   window.addEventListener("wheel", (e) => {
     if (e.ctrlKey) return;
     const wantHoriz = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (wantHoriz) {
-      const scX = findScrollable(e.target, "x");
+      const raw = normDelta(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, e.deltaMode, 400);
+      const scX = findScrollableForDelta(e.target, "x", raw);
       if (!scX) return;
       e.preventDefault();
       stopFling();
-      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       const cur = (wheelVelX.get(scX) || 0) + raw * 0.42;
       wheelVelX.set(scX, Math.max(-110, Math.min(110, cur)));
       if (!wheelRafX.get(scX)) {
-        const tick = () => {
+        wheelTsX.set(scX, performance.now());
+        const tick = (ts) => {
+          const dt = Math.min(34, Math.max(4, ts - (wheelTsX.get(scX) || ts)));
+          wheelTsX.set(scX, ts);
+          const scale = dt / 16.667;
           const v = wheelVelX.get(scX) || 0;
           if (Math.abs(v) < 0.35) { wheelVelX.set(scX, 0); wheelRafX.delete(scX); return; }
-          scX.scrollLeft += v;
-          wheelVelX.set(scX, v * 0.87);
+          scX.scrollLeft += v * scale;
+          wheelVelX.set(scX, v * Math.pow(0.87, scale));
           wheelRafX.set(scX, requestAnimationFrame(tick));
         };
         wheelRafX.set(scX, requestAnimationFrame(tick));
       }
       return;
     }
-    const sc = findScrollable(e.target, "y");
+    const rawY = normDelta(e.deltaY, e.deltaMode, window.innerHeight * 0.8);
+    const sc = findScrollableForDelta(e.target, "y", rawY);
     if (!sc) return;
     e.preventDefault();
     stopFling();
-    const cur = (wheelVelY.get(sc) || 0) + e.deltaY * 0.34;
+    const cur = (wheelVelY.get(sc) || 0) + rawY * 0.34;
     wheelVelY.set(sc, Math.max(-95, Math.min(95, cur)));
     if (!wheelRafY.get(sc)) {
-      const tick = () => {
+      wheelTsY.set(sc, performance.now());
+      const tick = (ts) => {
+        const dt = Math.min(34, Math.max(4, ts - (wheelTsY.get(sc) || ts)));
+        wheelTsY.set(sc, ts);
+        const scale = dt / 16.667;
         const v = wheelVelY.get(sc) || 0;
         if (Math.abs(v) < 0.35) { wheelVelY.set(sc, 0); wheelRafY.delete(sc); return; }
-        sc.scrollTop += v;
-        wheelVelY.set(sc, v * 0.86);
+        sc.scrollTop += v * scale;
+        wheelVelY.set(sc, v * Math.pow(0.86, scale));
         wheelRafY.set(sc, requestAnimationFrame(tick));
       };
       wheelRafY.set(sc, requestAnimationFrame(tick));
@@ -4143,6 +5062,8 @@ async function init() {
   if (savedStore.progress) state.progress = savedStore.progress;
   if (savedStore.vaultMeta) state.vaultMeta = savedStore.vaultMeta;
   if (savedStore.sourceMemory) state.sourceMemory = savedStore.sourceMemory;
+  if (savedStore.lastSeenVersion) state.lastSeenVersion = savedStore.lastSeenVersion;
+  if (Array.isArray(savedStore.dismissedNotices)) state.dismissedNotices = savedStore.dismissedNotices;
   if (savedStore.settings) state.settings = { ...state.settings, ...savedStore.settings };
   if (Array.isArray(savedStore.simklAccounts)) state.simklAccounts = savedStore.simklAccounts;
   else if (savedStore.simkl?.token) {
@@ -4152,9 +5073,11 @@ async function init() {
   }
   if (savedStore.activeSimklId !== undefined) state.activeSimklId = savedStore.activeSimklId;
 
+  await listen("vault:downloads-updated", (ev) => applyDownloadsSnapshot(ev.payload));
   await refreshDownloads();
-  setInterval(refreshDownloads, 4000);
+  setInterval(refreshDownloads, 30000);
   if (activeSimkl()) syncSimklLibrary(false);
+  window.addEventListener("beforeunload", () => flushProgressNow());
 
   // Left NavigationRail (Exact 4 Android Tabs!)
   $("btn-rail-logo").addEventListener("click", () => {
@@ -4214,8 +5137,15 @@ async function init() {
   $("btn-player-prev").addEventListener("click", () => jumpAdjacent(-1));
   $("btn-player-mute").addEventListener("click", () => invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}));
   $("volume-slider").addEventListener("input", (e) => invoke("mpv_set_volume", { volume: Number(e.target.value) }).catch(() => {}));
+  const skipOr85 = () => {
+    const p = state.player;
+    const seg = (p.segments || []).find((x) => p.mpv.position >= x.start && p.mpv.position < x.end);
+    if (seg) invoke("mpv_seek", { seconds: clampSegmentEnd(seg, p.mpv.duration) }).catch(() => {});
+    else invoke("mpv_seek_relative", { deltaSeconds: 85 }).catch(() => {});
+  };
+  $("btn-player-skip85")?.addEventListener("click", () => invoke("mpv_seek_relative", { deltaSeconds: 85 }).catch(() => {}));
   $("btn-player-opts").addEventListener("click", () => openPlayerSheet("speed"));
-  const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+  const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
   const stepSpeed = (delta) => {
     const cur = state.player.mpv.speed || 1.0;
     const idx = Math.max(0, speeds.findIndex((s) => Math.abs(s - cur) < 0.05));
@@ -4234,7 +5164,10 @@ async function init() {
   $("btn-player-clip").addEventListener("click", () => openClipStudioModal());
   $("btn-player-pip").addEventListener("click", () => togglePip());
   $("btn-player-fullscreen").addEventListener("click", () => { if (state.player.pip) togglePip(false).then(() => toggleFullscreen(true)); else toggleFullscreen(); });
-  $("btn-video-retry").addEventListener("click", () => openSourceAtIndex(state.player.sourceIdx));
+  $("btn-video-retry").addEventListener("click", () => {
+    if (state.player.sources.length) openSourceAtIndex(state.player.sourceIdx);
+    else if (state.player.title) startPlayback(state.player.title, state.player.episode);
+  });
   $("btn-video-pick-source").addEventListener("click", () => openPlayerSheet("sources"));
   $("btn-video-exit-fs")?.addEventListener("click", () => toggleFullscreen(false));
   $("video-status-layer")?.addEventListener("dblclick", (e) => {
@@ -4250,32 +5183,54 @@ async function init() {
     $("time-combined").textContent = `${fmtTime(s.position)} / ${rightTime}`;
   });
 
-  // Seekbar interaction + hover time preview bubble
+  // Seekbar interaction + local preview scrub on drag + clamped hover bubble
   const track = $("seekbar-track");
   const preview = $("seekbar-preview");
-  const seekFromEvent = (e) => {
-    if (!state.player.mpv.duration) return;
+  const fracFromEvent = (e) => {
     const r = track.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    invoke("mpv_seek", { seconds: frac * state.player.mpv.duration }).catch(() => {});
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+  };
+  const applyLocalScrubUI = (frac) => {
+    const dur = state.player.mpv.duration || 0;
+    const sec = frac * dur;
+    $("seekbar-progress").style.width = `${frac * 100}%`;
+    $("seekbar-thumb").style.left = `${frac * 100}%`;
+    preview.textContent = fmtTime(sec);
+    preview.style.left = `${Math.max(4, Math.min(96, frac * 100))}%`;
+    const tc = $("time-combined");
+    if (tc) {
+      const rightTime = state.player.showRemaining && dur > 0 ? `-${fmtTime(Math.max(0, dur - sec))}` : fmtTime(dur);
+      tc.textContent = `${fmtTime(sec)} / ${rightTime}`;
+    }
   };
   track.addEventListener("mousemove", (e) => {
     if (!state.player.mpv.duration) return;
-    const r = track.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const frac = fracFromEvent(e);
     preview.textContent = fmtTime(frac * state.player.mpv.duration);
-    preview.style.left = `${frac * 100}%`;
+    preview.style.left = `${Math.max(4, Math.min(96, frac * 100))}%`;
     preview.classList.remove("hidden");
   });
-  track.addEventListener("mouseleave", () => preview.classList.add("hidden"));
+  track.addEventListener("mouseleave", () => { if (!state.player.scrubbing) preview.classList.add("hidden"); });
   track.addEventListener("mousedown", (e) => {
+    const dur = state.player.mpv.duration || 0;
+    if (!dur) return;
+    state.player.scrubbing = true;
     track.classList.add("scrubbing");
-    seekFromEvent(e);
-    const onMove = (ev) => seekFromEvent(ev);
-    const onUp = () => {
-      track.classList.remove("scrubbing");
+    preview.classList.remove("hidden");
+    let lastFrac = fracFromEvent(e);
+    applyLocalScrubUI(lastFrac);
+    const onMove = (ev) => {
+      lastFrac = fracFromEvent(ev);
+      applyLocalScrubUI(lastFrac);
+    };
+    const onUp = (ev) => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      state.player.scrubbing = false;
+      track.classList.remove("scrubbing");
+      preview.classList.add("hidden");
+      const finalFrac = fracFromEvent(ev);
+      invoke("mpv_seek", { seconds: finalFrac * dur }).catch(() => {});
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -4287,8 +5242,28 @@ async function init() {
   $("mini-play-btn").addEventListener("click", () => invoke("mpv_toggle_pause").catch(() => {}));
   $("mini-close-btn").addEventListener("click", closePlayer);
 
+  const handleMediaAction = (act) => {
+    if (!state.player.active) return;
+    if (act === "play-pause" || act === "toggle-pause") {
+      if (state.player.clip) toggleClipStudioPreview();
+      else invoke("mpv_toggle_pause").catch(() => {});
+      if (state.player.fullscreen) pulseFullscreenDeck();
+      return;
+    }
+    if (act === "play") { invoke("mpv_set_pause", { paused: false }).catch(() => {}); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "pause") { invoke("mpv_set_pause", { paused: true }).catch(() => {}); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "stop") { closePlayer(); return; }
+    if (act === "next") { clearNextCountdown(); jumpAdjacent(1); return; }
+    if (act === "prev") { jumpAdjacent(-1); return; }
+    if (act === "seek-back") { invoke("mpv_seek_relative", { deltaSeconds: -10 }).catch(() => {}); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "seek-fwd") { invoke("mpv_seek_relative", { deltaSeconds: 10 }).catch(() => {}); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "skip") { skipOr85(); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "back") { handlePhoneBack(); return; }
+  };
+
   let videoClickTimer = null;
   await listen("mpv:state", (ev) => handleMpvStateUpdate(ev.payload));
+  await listen("mpv:media-key", (ev) => handleMediaAction(ev.payload));
   await listen("mpv:video-click", () => {
     if (!$("player-sheet-root").classList.contains("hidden")) {
       closePlayerSheet();
@@ -4332,7 +5307,7 @@ async function init() {
   await listen("mpv:video-key", (ev) => {
     const act = ev.payload;
     if (!state.player.active) return;
-    if (act === "escape") { handlePhoneBack(); return; }
+    if (act === "escape" || act === "back") { handlePhoneBack(); return; }
     if (state.player.clip) {
       if (act === "toggle-pause") toggleClipStudioPreview();
       return;
@@ -4344,6 +5319,16 @@ async function init() {
     if (act === "vol-up") { const v = Math.min(150, (state.player.mpv.volume || 100) + 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); return; }
     if (act === "vol-down") { const v = Math.max(0, (state.player.mpv.volume || 100) - 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); return; }
     if (act === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); return; }
+    if (act === "skip") { skipOr85(); if (state.player.fullscreen) pulseFullscreenDeck(); return; }
+    if (act === "subs") { openPlayerSheet("subs"); return; }
+    if (act === "next") { clearNextCountdown(); jumpAdjacent(1); return; }
+    if (act === "prev") { jumpAdjacent(-1); return; }
+    if (act === "speed-up") { stepSpeed(1); return; }
+    if (act === "speed-down") { stepSpeed(-1); return; }
+    if (typeof act === "string" && act.startsWith("seek-pct:") && state.player.mpv.duration > 0) {
+      const n = parseInt(act.slice(9), 10);
+      if (n >= 0 && n <= 9) invoke("mpv_seek", { seconds: (n / 10) * state.player.mpv.duration }).catch(() => {});
+    }
   });
   await listen("pip:action", (ev) => {
     const { type, value } = ev.payload || {};
@@ -4351,8 +5336,13 @@ async function init() {
     if (type === "hud-ready") { emitPipHudState(); return; }
     if (type === "hide-hud") { setPipHudVisible(false); return; }
     if (type === "toggle-pause") { invoke("mpv_toggle_pause").catch(() => {}); return; }
+    if (type === "media-play") { invoke("mpv_set_pause", { paused: false }).catch(() => {}); return; }
+    if (type === "media-pause") { invoke("mpv_set_pause", { paused: true }).catch(() => {}); return; }
+    if (type === "next") { clearNextCountdown(); jumpAdjacent(1); return; }
+    if (type === "prev") { jumpAdjacent(-1); return; }
     if (type === "seek" && typeof value === "number") { invoke("mpv_seek", { seconds: value }).catch(() => {}); return; }
     if (type === "seek-rel" && typeof value === "number") { invoke("mpv_seek_relative", { deltaSeconds: value }).catch(() => {}); return; }
+    if (type === "seek-pct" && typeof value === "number" && state.player.mpv.duration > 0) { invoke("mpv_seek", { seconds: value * state.player.mpv.duration }).catch(() => {}); return; }
     if (type === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); return; }
     if (type === "volume-delta" && typeof value === "number") {
       const next = Math.max(0, Math.min(150, (state.player.mpv.volume || 100) + value));
@@ -4370,8 +5360,11 @@ async function init() {
     if (type === "keep-alive") { if (state.player.fullscreen) pulseFullscreenDeck(); return; }
     if (type === "hide-hud") { if (state.player.mpv?.ready) setFsHudVisible(false); return; }
     if (type === "toggle-pause") { invoke("mpv_toggle_pause").catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "media-play") { invoke("mpv_set_pause", { paused: false }).catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "media-pause") { invoke("mpv_set_pause", { paused: true }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "seek" && typeof value === "number") { invoke("mpv_seek", { seconds: value }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "seek-rel" && typeof value === "number") { invoke("mpv_seek_relative", { deltaSeconds: value }).catch(() => {}); pulseFullscreenDeck(); return; }
+    if (type === "seek-pct" && typeof value === "number" && state.player.mpv.duration > 0) { invoke("mpv_seek", { seconds: value * state.player.mpv.duration }).catch(() => {}); pulseFullscreenDeck(); return; }
     if (type === "prev") { jumpAdjacent(-1); return; }
     if (type === "next") { clearNextCountdown(); jumpAdjacent(1); return; }
     if (type === "mute") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); pulseFullscreenDeck(); return; }
@@ -4383,9 +5376,21 @@ async function init() {
       pulseFullscreenDeck();
       return;
     }
+    if (type === "speed-delta" && typeof value === "number") { stepSpeed(value); pulseFullscreenDeck(); return; }
     if (type === "skip-seg") {
       const seg = (state.player.segments || []).find((x) => state.player.mpv.position >= x.start && state.player.mpv.position < x.end);
-      if (seg) invoke("mpv_seek", { seconds: seg.end }).catch(() => {});
+      if (seg) invoke("mpv_seek", { seconds: clampSegmentEnd(seg, state.player.mpv.duration) }).catch(() => {});
+      return;
+    }
+    if (type === "skip-or-85") { skipOr85(); pulseFullscreenDeck(); return; }
+    if (type === "subs") { openPlayerSheet("subs"); return; }
+    if (type === "download-instead") { promoteActiveStreamToDownload(); return; }
+    if (type === "play-offline") { switchToSlowOfflineCopy(); return; }
+    if (type === "pick-source") { openPlayerSheet("sources"); return; }
+    if (type === "dismiss-slow") {
+      state.player.slowBuffer.dismissed = true;
+      renderSlowBufferBar();
+      emitFsHudState();
       return;
     }
     if (type === "exit-fs") { toggleFullscreen(false); return; }
@@ -4408,6 +5413,14 @@ async function init() {
   window.addEventListener("resize", () => syncMpvRect(true));
 
   window.addEventListener("keydown", (e) => {
+    // Hardware media keys work everywhere (even in miniplayer or search inputs!)
+    if (e.key === "MediaPlayPause") { e.preventDefault(); handleMediaAction("play-pause"); return; }
+    if (e.key === "MediaPlay") { e.preventDefault(); handleMediaAction("play"); return; }
+    if (e.key === "MediaPause") { e.preventDefault(); handleMediaAction("pause"); return; }
+    if (e.key === "MediaStop") { e.preventDefault(); handleMediaAction("stop"); return; }
+    if (e.key === "MediaTrackNext") { e.preventDefault(); handleMediaAction("next"); return; }
+    if (e.key === "MediaTrackPrevious") { e.preventDefault(); handleMediaAction("prev"); return; }
+
     const inInput = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
     const modalOpen = !$("modal-root").classList.contains("hidden");
     const clipOpen = Boolean(state.player.clip);
@@ -4445,9 +5458,9 @@ async function init() {
     else if (e.key === "ArrowDown") { e.preventDefault(); const v = Math.max(0, (state.player.mpv.volume || 100) - 5); $("volume-slider").value = String(Math.round(v)); invoke("mpv_set_volume", { volume: v }).catch(() => {}); }
     else if (k === "m") { invoke("mpv_set_mute", { muted: !state.player.mpv.muted }).catch(() => {}); }
     else if (k === "f") { toggleFullscreen(); }
-    else if (k === "n") { jumpAdjacent(1); }
+    else if (k === "n") { clearNextCountdown(); jumpAdjacent(1); }
     else if (k === "p") { jumpAdjacent(-1); }
-    else if (k === "s") { openPlayerSheet("sources"); }
+    else if (k === "s") { skipOr85(); if (state.player.fullscreen) pulseFullscreenDeck(); }
     else if (k === "c") { openPlayerSheet("subs"); }
     else if (e.key === "]") { stepSpeed(1); }
     else if (e.key === "[") { stepSpeed(-1); }
@@ -4457,6 +5470,7 @@ async function init() {
   });
 
   renderCurrentView();
+  runStartupNotices();
 }
 
 init();

@@ -18,10 +18,16 @@ pub struct OAuthCallbackResult {
 }
 
 type ActiveSender = Arc<Mutex<Option<oneshot::Sender<OAuthCallbackResult>>>>;
+type ShutdownSender = Arc<Mutex<Option<oneshot::Sender<()>>>>;
 
-static ACTIVE_OAUTH: OnceLock<Mutex<Option<ActiveSender>>> = OnceLock::new();
+struct ActiveOAuthState {
+    result_tx: ActiveSender,
+    shutdown_tx: ShutdownSender,
+}
 
-fn active_slot() -> &'static Mutex<Option<ActiveSender>> {
+static ACTIVE_OAUTH: OnceLock<Mutex<Option<ActiveOAuthState>>> = OnceLock::new();
+
+fn active_slot() -> &'static Mutex<Option<ActiveOAuthState>> {
     ACTIVE_OAUTH.get_or_init(|| Mutex::new(None))
 }
 
@@ -35,7 +41,7 @@ pub struct LoopbackSession {
 /// Cancels any currently waiting OAuth flow and closes the in-app OAuth popup if open.
 pub async fn cancel_active_oauth(app: &AppHandle) {
     if let Some(prev) = active_slot().lock().await.take() {
-        if let Some(sender) = prev.lock().await.take() {
+        if let Some(sender) = prev.result_tx.lock().await.take() {
             let _ = sender.send(OAuthCallbackResult {
                 code: None,
                 state: None,
@@ -43,6 +49,9 @@ pub async fn cancel_active_oauth(app: &AppHandle) {
                 error: Some("cancelled".into()),
                 cancelled: true,
             });
+        }
+        if let Some(stop) = prev.shutdown_tx.lock().await.take() {
+            let _ = stop.send(());
         }
     }
     if let Some(popup) = app.get_webview_window(OAUTH_POPUP_LABEL) {
@@ -58,7 +67,6 @@ pub fn finish_oauth_window(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.show();
-        let _ = main.set_fullscreen(true);
         let _ = main.set_focus();
     }
 }
@@ -87,12 +95,16 @@ pub fn open_oauth_popup(
             .always_on_top(true)
             .theme(Some(Theme::Dark));
 
-    if clear_cookies {
+    let temp_dir_cleanup = if clear_cookies {
         let temp_dir = std::env::temp_dir().join(format!("nanami-oauth-{}", uuid::Uuid::new_v4()));
-        builder = builder.data_directory(temp_dir);
-    } else if let Ok(data_dir) = app.path().app_local_data_dir() {
-        builder = builder.data_directory(data_dir.join("oauth-webview"));
-    }
+        builder = builder.data_directory(temp_dir.clone());
+        Some(temp_dir)
+    } else {
+        if let Ok(data_dir) = app.path().app_local_data_dir() {
+            builder = builder.data_directory(data_dir.join("oauth-webview"));
+        }
+        None
+    };
 
     let popup = builder
         .build()
@@ -102,6 +114,7 @@ pub fn open_oauth_popup(
     popup.on_window_event(move |event| {
         if let WindowEvent::Destroyed = event {
             let holder = tx_holder.clone();
+            let cleanup = temp_dir_cleanup.clone();
             tauri::async_runtime::spawn(async move {
                 if let Some(sender) = holder.lock().await.take() {
                     let _ = sender.send(OAuthCallbackResult {
@@ -111,6 +124,15 @@ pub fn open_oauth_popup(
                         error: Some("cancelled".into()),
                         cancelled: true,
                     });
+                }
+                if let Some(prev) = active_slot().lock().await.take() {
+                    if let Some(stop) = prev.shutdown_tx.lock().await.take() {
+                        let _ = stop.send(());
+                    }
+                }
+                if let Some(dir) = cleanup {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    let _ = std::fs::remove_dir_all(&dir);
                 }
             });
         }
@@ -149,16 +171,23 @@ pub async fn start_loopback_callback(
     let redirect_uri = format!("http://127.0.0.1:{port}{clean_path}");
 
     let (tx, rx) = oneshot::channel::<OAuthCallbackResult>();
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let tx_holder: ActiveSender = Arc::new(Mutex::new(Some(tx)));
-    *active_slot().lock().await = Some(tx_holder.clone());
+    let shutdown_holder: ShutdownSender = Arc::new(Mutex::new(Some(shutdown_tx)));
+    *active_slot().lock().await = Some(ActiveOAuthState {
+        result_tx: tx_holder.clone(),
+        shutdown_tx: shutdown_holder.clone(),
+    });
 
     let label = app_label.to_string();
     let accent = accent_hex.to_string();
 
     let route_handler = {
         let tx_holder = tx_holder.clone();
+        let shutdown_holder = shutdown_holder.clone();
         move |Query(params): Query<HashMap<String, String>>| {
             let tx_holder = tx_holder.clone();
+            let shutdown_holder = shutdown_holder.clone();
             let label = label.clone();
             let accent = accent.clone();
             async move {
@@ -172,6 +201,12 @@ pub async fn start_loopback_callback(
                 if let Some(sender) = tx_holder.lock().await.take() {
                     let _ = sender.send(res);
                 }
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                    if let Some(stop) = shutdown_holder.lock().await.take() {
+                        let _ = stop.send(());
+                    }
+                });
                 Html(format!(
                     "<!doctype html><html><head><meta charset='utf-8'><title>{label}</title>\
                     <style>body{{background:#000;color:#fff;font-family:Segoe UI,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}}\
@@ -186,11 +221,10 @@ pub async fn start_loopback_callback(
 
     let router = Router::new().route(&clean_path, get(route_handler));
     tokio::spawn(async move {
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(300),
-            axum::serve(listener, router),
-        )
-        .await;
+        let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+            let _ = shutdown_rx.await;
+        });
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(300), server).await;
     });
 
     Ok(LoopbackSession {

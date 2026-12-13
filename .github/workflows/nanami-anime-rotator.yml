@@ -77,6 +77,8 @@ jobs:
 
       - name: Build Nanami Anime Desktop Windows installer
         working-directory: apps/nanami-anime
+        env:
+          NANAMI_BUILD_VERSION: ${{ env.NA_ROTATOR_VERSION }}
         run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
 
       - name: Stage Rotator assets

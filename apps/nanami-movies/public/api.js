@@ -102,6 +102,22 @@ export async function isAnimeImdbId(imdbId) {
   }
 }
 
+export async function filterOutAnimeTitles(items, concurrency = 6) {
+  if (!Array.isArray(items) || !items.length) return [];
+  const keep = new Array(items.length).fill(true);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const i = cursor++;
+      const item = items[i];
+      if (!item?.imdbId) continue;
+      if (await isAnimeImdbId(item.imdbId)) keep[i] = false;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return items.filter((_, i) => keep[i]);
+}
+
 export async function proxyJson(url, options = {}) {
   const res = await invoke("http_fetch", {
     req: {
@@ -1137,4 +1153,55 @@ export async function runMovieDiagnostics(onStep) {
   }
   onStep?.(checks.length, checks.length, "Connection check complete");
   return results;
+}
+
+export function compareSemver(a, b) {
+  const parse = (v) => {
+    const clean = String(v || "0.0.0").trim().replace(/^v/i, "").split("+")[0];
+    const [core, pre] = clean.split("-", 2);
+    const [maj = 0, min = 0, pat = 0] = core.split(".").map((n) => parseInt(n, 10) || 0);
+    const preNum = pre ? (parseInt((pre.match(/(\d+)$/) || [])[1] || "0", 10) || 0) : 0;
+    return [maj, min, pat, pre ? 0 : 1, preNum];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < pa.length; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+export async function fetchRemoteNotice(appId, currentVersion) {
+  const urls = [
+    "https://maruchan.pages.dev/apps/remote-notice.json",
+    "https://raw.githubusercontent.com/JmDemisana/Maru-Cloudflare/main/public/apps/remote-notice.json",
+  ];
+  let doc = null;
+  for (const url of urls) {
+    try {
+      const res = await invoke("http_fetch", {
+        req: { url: `${url}?t=${Math.floor(Date.now() / 60000)}`, method: "GET", headers: {}, body: null, timeoutMs: 7000 },
+      });
+      if (!res?.ok || !res.body) continue;
+      const parsed = JSON.parse(res.body);
+      if (parsed && typeof parsed === "object") { doc = parsed; break; }
+    } catch {}
+  }
+  if (!doc) return null;
+  const list = Array.isArray(doc.notices) ? doc.notices : (doc.id ? [doc] : []);
+  const nowMs = Date.now();
+  const matching = list.filter((n) => {
+    if (!n || !n.id || n.active === false) return false;
+    const apps = Array.isArray(n.apps) ? n.apps : (n.app ? [n.app] : ["all"]);
+    if (!apps.includes("all") && !apps.includes(appId)) return false;
+    if (n.startsAt && Date.parse(n.startsAt) > nowMs) return false;
+    if (n.expiresAt && Date.parse(n.expiresAt) < nowMs) return false;
+    if (n.minVersion && compareSemver(currentVersion, n.minVersion) < 0) return false;
+    if (n.maxVersion && compareSemver(currentVersion, n.maxVersion) > 0) return false;
+    return true;
+  });
+  if (!matching.length) return null;
+  const rank = { force_update: 3, soft_update: 2, announcement: 1 };
+  matching.sort((a, b) => (rank[b.type] || 0) - (rank[a.type] || 0));
+  return matching[0];
 }

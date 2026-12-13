@@ -109,9 +109,29 @@
       width: 72px; height: 72px;
       background: var(--accent); color: var(--accent-fg);
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+      position: relative;
     }
     .center-circle.play:hover { background: var(--accent-bright); }
     .center-circle svg { fill: currentColor; display: block; }
+    .center-spinner {
+      width: 30px; height: 30px; border-radius: 50%;
+      border: 3px solid rgba(0, 0, 0, 0.25); border-top-color: #000000;
+      animation: fsSpin 0.75s linear infinite;
+    }
+    @keyframes fsSpin { to { transform: rotate(360deg); } }
+    .fs-slow-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; border-radius: 10px;
+      background: rgba(16, 18, 26, 0.92); border: 1px solid rgba(244, 117, 33, 0.55);
+      font-size: 12.5px; font-weight: 700; color: #FFFFFF;
+    }
+    .fs-slow-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .fs-slow-btn {
+      padding: 6px 12px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08); color: #FFFFFF; font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .fs-slow-btn.primary { background: var(--accent); border-color: var(--accent); color: #000000; }
+    .fs-slow-btn.teal { background: #2ABDBB; border-color: #2ABDBB; color: #000000; }
 
     .fs-bottom {
       padding: 0 28px 22px; display: flex; flex-direction: column; gap: 10px;
@@ -240,6 +260,7 @@
         <svg viewBox="0 0 24 24" width="28" height="28"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
       </button>
       <button id="btn-play" class="center-circle play" title="Play / Pause (Space)">
+        <span id="fs-buf-spinner" class="center-spinner hidden"></span>
         <svg id="ic-play" viewBox="0 0 24 24" width="36" height="36"><path d="M8 5v14l11-7z"/></svg>
       </button>
       <button id="btn-fwd" class="center-circle" title="Forward 10s">
@@ -251,6 +272,14 @@
     </div>
 
     <div class="fs-bottom">
+      <div id="fs-slow-bar" class="fs-slow-bar hidden">
+        <span id="fs-slow-msg">Buffering slowly…</span>
+        <div class="fs-slow-actions">
+          <button id="btn-slow-dl" class="fs-slow-btn primary">Download Instead</button>
+          <button id="btn-slow-src" class="fs-slow-btn">Switch Source</button>
+          <button id="btn-slow-dismiss" class="fs-slow-btn">✕</button>
+        </div>
+      </div>
       <div class="fs-context-row">
         <button id="btn-skip-seg" class="skip-white-btn hidden"></button>
         <button id="btn-skip-85" class="skip-85-btn hidden">+85s OP</button>
@@ -269,7 +298,7 @@
           <button id="btn-mute" class="hud-btn" style="width:36px;height:36px" title="Mute (M)">
             <svg id="ic-vol" viewBox="0 0 24 24" width="20" height="20"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
           </button>
-          <input id="vol-slider" class="vol-slider" type="range" min="0" max="100" value="100" />
+          <input id="vol-slider" class="vol-slider" type="range" min="0" max="150" value="100" />
         </div>
         <div class="fs-bottom-right">
           <button id="btn-exit-fs" class="hud-btn" style="width:38px;height:38px" title="Exit Fullscreen (F)">
@@ -291,6 +320,9 @@
     let lastState = { position: 0, duration: 0, paused: false, muted: false, volume: 100 };
     let scrubbing = false;
     let lastAlive = 0;
+    let lastPaused = null;
+    let lastMuted = null;
+    let lastSegKey = "";
 
     function fmtTime(sec) {
       sec = Math.max(0, Math.floor(sec || 0));
@@ -322,14 +354,28 @@
       $("btn-pip").classList.toggle("hidden", !isReady);
       $("btn-clip").classList.toggle("hidden", !isReady);
 
-      $("ic-play").innerHTML = s.paused
-        ? '<path d="M8 5v14l11-7z"/>'
-        : '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+      const showBuf = Boolean(s.buffering && !s.paused && isReady);
+      $("fs-buf-spinner").classList.toggle("hidden", !showBuf);
+      $("ic-play").classList.toggle("hidden", showBuf);
 
-      $("ic-vol").innerHTML = (s.muted || (s.volume || 0) <= 0)
-        ? '<path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>'
-        : '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>';
-      $("vol-slider").value = String(Math.round(s.muted ? 0 : (s.volume ?? 100)));
+      const isPaused = !!s.paused;
+      if (isPaused !== lastPaused) {
+        lastPaused = isPaused;
+        $("ic-play").innerHTML = isPaused
+          ? '<path d="M8 5v14l11-7z"/>'
+          : '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+      }
+
+      const isMuted = Boolean(s.muted || (s.volume || 0) <= 0);
+      if (isMuted !== lastMuted) {
+        lastMuted = isMuted;
+        $("ic-vol").innerHTML = isMuted
+          ? '<path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>'
+          : '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>';
+      }
+      if (document.activeElement !== $("vol-slider")) {
+        $("vol-slider").value = String(Math.round(s.muted ? 0 : (s.volume ?? 100)));
+      }
 
       if (!scrubbing) {
         const dur = s.duration || 0;
@@ -341,17 +387,23 @@
         $("time-label").textContent = `${fmtTime(s.position)} / ${fmtTime(dur)}`;
       }
 
-      const segHost = $("seek-segs");
-      segHost.innerHTML = "";
-      if (Array.isArray(s.segments) && s.duration > 0) {
-        for (const seg of s.segments) {
-          const left = Math.max(0, Math.min(100, (seg.start / s.duration) * 100));
-          const width = Math.max(0.6, Math.min(100 - left, ((seg.end - seg.start) / s.duration) * 100));
-          const el = document.createElement("div");
-          el.className = "seek-seg-mark";
-          el.style.left = `${left}%`;
-          el.style.width = `${width}%`;
-          segHost.appendChild(el);
+      const segKey = (Array.isArray(s.segments) && s.duration > 0)
+        ? `${Math.round(s.duration)}:${s.segments.map((x) => `${Math.round(x.start)}-${Math.round(x.end)}`).join(",")}`
+        : "";
+      if (segKey !== lastSegKey) {
+        lastSegKey = segKey;
+        const segHost = $("seek-segs");
+        segHost.innerHTML = "";
+        if (Array.isArray(s.segments) && s.duration > 0) {
+          for (const seg of s.segments) {
+            const left = Math.max(0, Math.min(100, (seg.start / s.duration) * 100));
+            const width = Math.max(0.6, Math.min(100 - left, ((seg.end - seg.start) / s.duration) * 100));
+            const el = document.createElement("div");
+            el.className = "seek-seg-mark";
+            el.style.left = `${left}%`;
+            el.style.width = `${width}%`;
+            segHost.appendChild(el);
+          }
         }
       }
 
@@ -362,13 +414,27 @@
       } else {
         skipBtn.classList.add("hidden");
       }
-      $("btn-skip-85").classList.toggle("hidden", !isReady || !!s.activeSkipLabel || !!s.upNextLabel);
+      // Keep +85s OP visible inside fullscreen media controls (never hidden by activeSkipLabel, hides automatically when HUD hides!)
+      $("btn-skip-85").classList.toggle("hidden", !isReady || !!s.upNextLabel);
       const upBtn = $("btn-upnext");
       if (s.upNextLabel) {
         upBtn.textContent = s.upNextLabel;
         upBtn.classList.remove("hidden");
       } else {
         upBtn.classList.add("hidden");
+      }
+
+      const slowBar = $("fs-slow-bar");
+      if (s.slowBufferMsg) {
+        $("fs-slow-msg").textContent = s.slowBufferMsg;
+        const dlBtn = $("btn-slow-dl");
+        dlBtn.textContent = s.slowOfflineReady ? "Play Offline Copy" : (s.slowDownloading ? "Downloading…" : "Download Instead");
+        dlBtn.classList.toggle("teal", !!s.slowOfflineReady);
+        dlBtn.classList.toggle("primary", !s.slowOfflineReady);
+        dlBtn.disabled = !!s.slowDownloading && !s.slowOfflineReady;
+        slowBar.classList.remove("hidden");
+      } else {
+        slowBar.classList.add("hidden");
       }
     }
 
@@ -394,6 +460,9 @@
     wireBtn("btn-skip-seg", () => send("skip-seg"));
     wireBtn("btn-skip-85", () => send("seek-rel", 85));
     wireBtn("btn-upnext", () => send("next"));
+    wireBtn("btn-slow-dl", () => send(lastState.slowOfflineReady ? "play-offline" : "download-instead"));
+    wireBtn("btn-slow-src", () => send("pick-source"));
+    wireBtn("btn-slow-dismiss", () => send("dismiss-slow"));
 
     $("vol-slider").addEventListener("input", (e) => {
       e.stopPropagation();
@@ -471,6 +540,12 @@
       send("volume-delta", e.deltaY < 0 ? 5 : -5);
     }, { passive: true });
     window.addEventListener("keydown", (e) => {
+      if (e.key === "MediaPlayPause") { e.preventDefault(); send("toggle-pause"); return; }
+      if (e.key === "MediaPlay") { e.preventDefault(); send("media-play"); return; }
+      if (e.key === "MediaPause") { e.preventDefault(); send("media-pause"); return; }
+      if (e.key === "MediaStop") { e.preventDefault(); send("exit-fs"); return; }
+      if (e.key === "MediaTrackNext") { e.preventDefault(); send("next"); return; }
+      if (e.key === "MediaTrackPrevious") { e.preventDefault(); send("prev"); return; }
       keepAlive();
       const k = e.key.toLowerCase();
       if (
@@ -488,6 +563,16 @@
       else if (k === "arrowup") { e.preventDefault(); send("volume-delta", 5); }
       else if (k === "arrowdown") { e.preventDefault(); send("volume-delta", -5); }
       else if (k === "m") { e.preventDefault(); send("mute"); }
+      else if (k === "s") { e.preventDefault(); send("skip-or-85"); }
+      else if (k === "c") { e.preventDefault(); send("subs"); }
+      else if (e.shiftKey && k === "n") { e.preventDefault(); send("next"); }
+      else if (e.shiftKey && k === "p") { e.preventDefault(); send("prev"); }
+      else if (e.key === "]") { e.preventDefault(); send("speed-delta", 1); }
+      else if (e.key === "[") { e.preventDefault(); send("speed-delta", -1); }
+      else if (k >= "0" && k <= "9" && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        send("seek-pct", Number(k) / 10);
+      }
     });
 
     let volToastTimer = null;

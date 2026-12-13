@@ -49,10 +49,20 @@ impl AppJsonStore {
         let tmp = self.file_path.with_extension("json.tmp");
         let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
         std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.file_path)
-            .or_else(|_| std::fs::copy(&tmp, &self.file_path).map(|_| ()))
-            .map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_file(&tmp);
+        let mut renamed = false;
+        for attempt in 0..3 {
+            if std::fs::rename(&tmp, &self.file_path).is_ok() {
+                renamed = true;
+                break;
+            }
+            if attempt < 2 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+        }
+        if !renamed {
+            std::fs::copy(&tmp, &self.file_path).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&tmp);
+        }
         Ok(())
     }
 }

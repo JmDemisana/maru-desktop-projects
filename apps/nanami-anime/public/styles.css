@@ -1119,6 +1119,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .modal-card { animation: modalPopIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 24px 64px rgba(0,0,0,0.75); }
 
 button:active:not(:disabled) { transform: scale(0.975); }
+.hero-nav-btn:active:not(:disabled),
+.shelf-arrow:active:not(:disabled) { transform: translateY(-50%) scale(0.95); }
 .poster-card:active, .watching-card:active { transform: scale(0.98); }
 
 /* Left Rail & Topbar Softness */
@@ -1263,8 +1265,119 @@ button:active:not(:disabled) { transform: scale(0.975); }
 .drawer-ep-thumb { border-radius: 8px; }
 .drawer-quiet-pill { border-radius: 999px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); }
 .miniplayer { border-radius: 14px; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 14px 40px rgba(0,0,0,0.78); }
-.seekbar-preview { top: 20px; bottom: auto; z-index: 25; }
+.seekbar-preview { bottom: 26px; top: auto; z-index: 25; }
 .deck-btn.active { color: var(--accent); background: rgba(244, 117, 33, 0.16); }
+
+/* Mid-playback spinner on Play button + Below-controls Slow-Buffering bar */
+.play-btn-spinner {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid rgba(0, 0, 0, 0.25); border-top-color: #000000;
+  animation: spin 0.75s linear infinite;
+}
+.slow-buffer-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 13px; border-radius: 10px;
+  background: rgba(244, 117, 33, 0.11); border: 1px solid rgba(244, 117, 33, 0.42);
+  font-size: 12.5px; color: #FFFFFF;
+}
+.slow-buffer-bar.ready {
+  background: rgba(42, 189, 187, 0.14); border-color: rgba(42, 189, 187, 0.55);
+}
+.slow-buffer-msg { font-weight: 700; color: #F5F6FA; flex: 1; min-width: 180px; }
+.slow-buffer-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* Dual Sub/Dub Countdown Strip & Episode Audio Badges */
+.countdown-strip {
+  display: flex; gap: 8px; flex-wrap: wrap;
+}
+.countdown-pill {
+  flex: 1; min-width: 150px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border-radius: 9px;
+  background: rgba(244, 117, 33, 0.12); border: 1px solid rgba(244, 117, 33, 0.36);
+  font-size: 12px; font-weight: 700; color: #FFFFFF;
+}
+.countdown-pill.dub {
+  background: rgba(42, 189, 187, 0.12); border-color: rgba(42, 189, 187, 0.42);
+}
+.countdown-tag {
+  font-size: 10px; font-weight: 900; letter-spacing: 0.4px; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 4px; background: var(--accent); color: #000000;
+}
+.countdown-pill.dub .countdown-tag { background: var(--teal); }
+.ep-badges-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ep-sub-only-badge {
+  font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); color: #D4D8E5;
+}
+.ep-dub-eta-badge {
+  font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px;
+  background: rgba(42, 189, 187, 0.14); border: 1px solid rgba(42, 189, 187, 0.45); color: var(--teal);
+}
+.drawer-dl-badge {
+  position: absolute; bottom: 4px; right: 4px; padding: 1px 5px; border-radius: 3px;
+  font-size: 9px; font-weight: 900; color: #000000; background: var(--teal);
+}
+
+/* Downloads Active Queue Section */
+.dl-queue-section {
+  padding: 12px 20px 4px; display: flex; flex-direction: column; gap: 10px;
+}
+.dl-queue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.dl-queue-title { font-size: 15px; font-weight: 800; color: #FFFFFF; }
+.dl-queue-list { display: flex; flex-direction: column; gap: 8px; }
+.dl-queue-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 11px 14px; border-radius: 12px;
+  background: var(--card); border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.dl-queue-info { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.dl-queue-name { font-size: 13.5px; font-weight: 700; color: #FFFFFF; }
+.dl-queue-meta { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dl-state-badge {
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: rgba(244, 117, 33, 0.16); color: var(--accent); text-transform: uppercase; letter-spacing: 0.3px;
+}
+.dl-state-badge.waiting { background: rgba(250, 184, 24, 0.16); color: var(--gold); }
+.dl-state-badge.paused { background: rgba(255, 255, 255, 0.09); color: #D2D5E0; }
+.dl-state-badge.failed { background: rgba(231, 76, 60, 0.18); color: #FF8A80; }
+.dl-queue-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.dl-mini-btn {
+  padding: 6px 11px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface); color: #FFFFFF; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.dl-mini-btn:hover { background: var(--card-hover); border-color: #4A4E5F; }
+.dl-mini-btn.accent { border-color: rgba(244, 117, 33, 0.55); color: var(--accent); }
+.dl-mini-btn.danger { border-color: rgba(231, 76, 60, 0.45); color: #FF8A80; }
+
+/* What's New, Remote Notice & Subtle Rotator Updater Button */
+.whats-new-list {
+  margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px;
+  color: #DDE0EA; font-size: 13px; line-height: 1.5;
+}
+.whats-new-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border-radius: 999px; width: fit-content;
+  background: var(--accent-soft); border: 1px solid rgba(244, 117, 33, 0.5);
+  color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.3px;
+}
+.btn-rotator-subtle {
+  width: 100%; background: transparent; border: none; padding: 6px 8px; margin-top: 2px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  border-radius: 6px; transition: color 0.14s ease, background 0.14s ease;
+}
+.btn-rotator-subtle:hover { color: #D8DCE8; background: rgba(255, 255, 255, 0.04); }
+.update-progress-wrap {
+  margin-top: 8px; display: flex; flex-direction: column; gap: 5px;
+}
+.update-progress-track {
+  height: 5px; border-radius: 99px; background: var(--surface); overflow: hidden;
+}
+.update-progress-fill {
+  height: 100%; width: 0%; background: var(--accent); transition: width 0.2s ease;
+}
 
 /* Unified Sticky Tab & Filter Stacks (Never Scroll Away!) */
 .sticky-header-stack {
