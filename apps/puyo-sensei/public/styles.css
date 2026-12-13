@@ -1057,18 +1057,29 @@ html, body {
 }
 
 /* Interactive Visual Lesson Chalkboard Modal */
-.lesson-modal { width: min(760px, 95vw); }
+.lesson-modal {
+  width: min(790px, 95vw);
+  height: min(540px, 90vh);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
 .lesson-body {
   display: grid;
   grid-template-columns: 286px 1fr;
   gap: 20px;
-  align-items: center;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
 }
 .lesson-board-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 286px;
+  flex-shrink: 0;
 }
 .lesson-canvas-frame {
   padding: 8px;
@@ -1076,27 +1087,40 @@ html, body {
   border: 3.5px solid var(--ink);
   border-radius: 18px;
   box-shadow: 0 5px 0 var(--ink);
+  flex-shrink: 0;
 }
 #lesson-canvas {
   display: block;
+  width: 264px;
+  height: 308px;
+  flex-shrink: 0;
   border-radius: 10px;
   border: 2.5px solid var(--ink);
 }
 .lesson-frame-caption {
   font-size: 12px;
   font-weight: 900;
+  line-height: 1.28;
   text-align: center;
   color: var(--ink);
   background: var(--p-yellow);
   border: 2.5px solid var(--ink);
-  border-radius: 99px;
-  padding: 4px 12px;
+  border-radius: 14px;
+  padding: 6px 10px;
   width: 100%;
+  height: 58px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 .lesson-copy-col {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+  height: 100%;
 }
 .lesson-copy-col h3 {
   margin: 0;
@@ -1120,11 +1144,15 @@ html, body {
   line-height: 1.48;
   font-weight: 700;
   color: var(--ink);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 .lesson-dots {
   display: flex;
   gap: 7px;
-  margin-top: 4px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 .lesson-dot {
   width: 11px;
@@ -1137,7 +1165,8 @@ html, body {
 .lesson-nav-row {
   display: flex;
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 4px;
+  flex-shrink: 0;
 }
 
 .review-actions { display: flex; gap: 8px; margin-top: 8px; }
