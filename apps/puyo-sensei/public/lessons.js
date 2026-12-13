@@ -89,21 +89,21 @@ export const STAGE_LESSONS = {
     slides: [
       {
         heading: "History: What Is GTR & Why Does Everyone Use It?",
-        caption: "Named 'Great Tanaka Rensa' after Japanese Puyo pioneer Tanaka!",
+        caption: "Great Tanaka's Rensa — devised by first-generation Puyo legend Tanaka!",
         bullets: [
-          "In the classic Puyo Puyo Tsu era, early players struggled to turn the corner cleanly out of Stairs and Sandwich.",
-          "Japanese pioneer Tanaka popularized this compact 7-puyo corner ('Great Tanaka Chain') — and it took over competitive Puyo!",
-          "Unlike Tetris (which has 15+ openers), GTR is Puyo's #1 universal setup: flexible with messy RNG, leaves a FLAT Row 4 shelf for Floor 2, and supports fast midgame stalls!",
+          "First-gen pioneer Tanaka shook up classic Puyo tournaments with a compact 3x3 left corner that beat rigid Stairs & Sandwich.",
+          "Modern GTR builds a flat 5-6 chain 1st floor: 2 links on GTR + 1 link on the JOINT (Col 3) + 2-3 links on the TAIL (Cols 4-6).",
+          "Unlike Tetris (with 15+ openers), GTR is Puyo's #1 universal setup because it keeps the 1st floor flat, grants huge tail color freedom, and turns effortlessly onto Floor 2!",
         ],
         frames: [
           {
-            label: "Compact 3x3 Corner + Flat Row 4 Shelf = Endless Flexibility!",
+            label: "Modern GTR: 2 on Corner + 1 on Joint (Green) + Flat Tail!",
             cells: parseBoard(["......", "......", "RBG...", "RRBG..", "BBGG.."]),
             highlight: [[0, 2], [1, 2], [2, 2]],
             duration: 2100,
           },
           {
-            label: "Turns effortlessly onto Floor 2 (4, 6, 10+ Chains!)",
+            label: "Flat 1st Floor turns smoothly onto Floor 2 (4, 6, 10+ Chains!)",
             cells: parseBoard(["......", "R.....", "YYY...", "RBG...", "RRBG..", "BBGG.."]),
             highlight: [[0, 3], [1, 3], [2, 3], [0, 4]],
             duration: 2100,
@@ -230,15 +230,15 @@ export const STAGE_LESSONS = {
   },
 
   live_transition: {
-    title: "Stage 3: Transitions (Zabuton & Floor 2)",
+    title: "Stage 3: Transitions (Zabuton & The 4th-Color Rule)",
     slides: [
       {
         heading: "How Do Chains Turn Onto Floor 2?",
-        caption: "Lay a flat 3rd-color Cushion (Zabuton) on Row 4!",
+        caption: "Use the 4th unused color for a flat Lateral-I Cushion (Zabuton)!",
         bullets: [
-          "GTR is king because turning onto Floor 2 takes just ONE flat Cushion!",
-          "Lay a fresh 3rd color (here Yellow) flat across Row 4 on Cols 1 & 2.",
-          "NEVER put your Trigger or Hook color on Row 4 — they will fuse and ruin GTR!",
+          "Your 1st-floor GTR uses 3 colors (2 on Foot/Sock + 1 on the Joint).",
+          "4TH-COLOR RULE: Lay the unused 4th color (Yellow here) flat across Row 4 on Cols 1-3 for ZERO color conflicts!",
+          "Then perch ONE 4th Foot color (Red) on Col 1 Row 5 right above the cushion!",
         ],
         frames: [
           {
@@ -365,12 +365,12 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Hunt Your Key Patiently!",
-        caption: "Toss off-colors cleanly & dodge Early Pops!",
+        heading: "The Midgame Key Toggle Secret!",
+        caption: "Leaving the Col 1 Key OUT gives you a built-in Harass vs Main switch!",
         bullets: [
-          "Toss unrelated colors neatly to Cols 4-6 while waiting for your Key color.",
-          "Don't accidentally fire Yellow early before the Key is placed!",
-          "Drop the Key Puyo onto Col 1 Row 5 to unlock 4+ chains -> Stage Clear!",
+          "While the 4th Red Key is NOT on Col 1 yet, you can fire your 2nd floor as a midgame harass WITHOUT touching your GTR underneath!",
+          "The moment you drop that 1 Red Key onto Col 1 Row 5, your 2nd floor + 1st floor fuse into a massive Main Chain!",
+          "Stay patient: toss off-colors to Cols 4-6 until your Key arrives, then drop it to hit 4+ chains!",
         ],
         frames: [
           {
@@ -385,15 +385,15 @@ export const STAGE_LESSONS = {
   },
 
   live_extension: {
-    title: "Stage 5: Extend on Top (Trigger Conversion!)",
+    title: "Stage 5: Multiple Transitions & Trigger Conversion!",
     slides: [
       {
-        heading: "Convert Your Old Trigger Into a NEW Key!",
-        caption: "How pros turn a 4-chain into 5, 6, 7+ chains on Floor 2!",
+        heading: "Why Stack Multiple Transitions on Cols 1-3?",
+        caption: "Convert your old trigger into a NEW Key — and avoid a left-side hole!",
         bullets: [
-          "Right now Yellow (Row 4) is your trigger (4-chain). Don't stop there!",
+          "If you only build horizontally right, you leave a giant dead hole on Cols 1-2 when climbing to Floor 3!",
           "1. Place a NEW trigger color (Green!) right ON TOP of Yellow (Col 2 Row 5).",
-          "2. Put 1 Yellow RIGHT ON TOP of Green (Col 2 Row 6) — your old trigger is now a NEW KEY!",
+          "2. Trap 1 Yellow RIGHT ON TOP of Green (Col 2 Row 6) — your old trigger becomes a NEW suspended Key!",
         ],
         frames: [
           {
@@ -472,15 +472,15 @@ export const STAGE_LESSONS = {
   },
 
   live_tail_extension: {
-    title: "Stage 6: Tail Extensions (Back-End Keys!)",
+    title: "Stage 6: GTR Joints, Col 6 Anchor & Avalanche Tails!",
     slides: [
       {
-        heading: "Turn Your Right-Side 'Trash' Into Free Chains!",
-        caption: "Extending the BACK of GTR (Rensa Bi) goes way beyond Stairs!",
+        heading: "In GTR, Tailing Is Everything — Master the Y-Joint!",
+        caption: "Connect Col 3's Joint color into a flat right-side tail (no Col 6 holes!)",
         bullets: [
-          "While building GTR on Cols 1-3, you tossed extra colors onto Cols 4-6.",
-          "Here 3 Yellows sit neatly on Cols 5-6 — but firing GTR is only a 3-chain!",
-          "Why? Because nothing falls onto those 3 Yellows when Green pops!",
+          "THE Y-JOINT (Green at C3R1, C4R1, C4R2 + C3R3) is the most flexible GTR joint — it keeps the floor flat for Cols 4-6!",
+          "COL 6 ANCHOR TIP: Stacking 3 matching Puyos at Col 6 (or Cols 5-6) makes tailing effortless regardless of which joint you use!",
+          "Never leave a dead hole at Col 6 (like rigid 2-2 Stairs) — keep the right end flat so you can build Avalanche & Floor 2 transitions!",
         ],
         frames: [
           {
