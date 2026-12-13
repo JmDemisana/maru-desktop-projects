@@ -16,65 +16,83 @@ function parseBoard(rowsTopDown) {
 
 export const STAGE_LESSONS = {
   live_plan_ahead: {
-    title: "Stage 1: Planning Ahead",
+    title: "Stage 1: Read NEXT & Avoid Cliff Splits!",
     slides: [
       {
-        heading: "Stop Looking at Just 1 Piece!",
-        caption: "Look at ACTIVE + NEXT together before you drop.",
+        heading: "What Is a Split Drop (Chigiri)?",
+        caption: "Sideways across UNEVEN columns splits your pair apart = slow fall lag!",
         bullets: [
-          "Every piece you drop shapes the floor for NEXT and THEN.",
-          "Dropping flat across matching heights avoids slow split drops (chigiri).",
-          "Smooth flat columns let you play faster and keep all options open!",
+          "If Col 2 is taller than Col 3 and you lay a pair SIDEWAYS across both, one Puyo catches on the cliff while the other drops separately (a Split / Chigiri).",
+          "Two easy ways to land TOGETHER with ZERO split: drop VERTICALLY in one column, OR lay sideways across two columns of the SAME height!",
+          "Splits aren't illegal (sometimes you need one to save a chain!), just avoid splitting carelessly so you build faster and cleaner.",
         ],
         frames: [
           {
-            label: "Active: R/B · NEXT: R/G",
-            cells: parseBoard(["......", "......", "......", "......", ".RB..."]),
-            highlight: [[1, 0], [2, 0]],
-            duration: 1400,
+            label: "CLIFF SPLIT (Slow!): Sideways across Col 2 (tall) & Col 3 (empty)!",
+            cells: parseBoard(["......", "......", "......", ".B....", ".G....", ".GR..."]),
+            highlight: [[1, 2], [2, 0]],
+            duration: 1900,
           },
           {
-            label: "NEXT (R/G) lands flat on Col 2!",
-            cells: parseBoard(["......", "......", "......", ".G....", ".R....", ".RB..."]),
-            highlight: [[1, 1], [1, 2]],
-            duration: 1500,
+            label: "CLEAN DROP #1: Drop VERTICALLY in one column -> Zero Split!",
+            cells: parseBoard(["......", "......", "......", "......", ".GB...", ".GR..."]),
+            highlight: [[2, 0], [2, 1]],
+            duration: 1800,
           },
           {
-            label: "THEN (B/G) connects cleanly with 0 splits!",
-            cells: parseBoard(["......", "......", "......", ".GG...", ".RB...", ".RB..."]),
-            highlight: [[2, 1], [2, 2]],
-            duration: 1700,
+            label: "CLEAN DROP #2: Sideways across SAME-HEIGHT columns -> Zero Split!",
+            cells: parseBoard(["......", "......", "......", "......", ".G....", ".G.RB."]),
+            highlight: [[3, 0], [4, 0]],
+            duration: 1800,
           },
         ],
       },
       {
-        heading: "The 3 Zones of Every Puyo Board",
-        caption: "Know where good colors vs off-colors go!",
+        heading: "Read ACTIVE + NEXT Together!",
+        caption: "Check your NEXT pair BEFORE deciding where to put your current piece!",
         bullets: [
-          "Cols 1-2 (Left): Your main Chain Corner (GTR / Trigger).",
-          "Col 3 (Center): The Seat & Death Column — never pile it sky-high!",
-          "Cols 4-6 (Right): Your Safe Tail & Off-Color Dump zone!",
+          "Look for colors shared between your falling piece and NEXT.",
+          "If BOTH your piece and NEXT contain Red, put Red where NEXT's Red can land right on top of it!",
+          "Keeping columns similar in height makes it easy to drop NEXT cleanly without cliff splits.",
+        ],
+        frames: [
+          {
+            label: "Active: R/B · NEXT: R/G -> Both share Red!",
+            cells: parseBoard(["......", "......", "......", "......", ".RB..."]),
+            highlight: [[1, 0], [2, 0]],
+            duration: 1500,
+          },
+          {
+            label: "NEXT (R/G) drops vertically onto Col 2 -> instant 2 Reds + Green!",
+            cells: parseBoard(["......", "......", "......", ".G....", ".R....", ".RB..."]),
+            highlight: [[1, 1], [1, 2]],
+            duration: 1600,
+          },
+          {
+            label: "THEN (B/G) stacks cleanly on Col 3 -> Zero Splits & Chain Started!",
+            cells: parseBoard(["......", "......", "......", ".GG...", ".RB...", ".RB..."]),
+            highlight: [[2, 1], [2, 2]],
+            duration: 1800,
+          },
+        ],
+      },
+      {
+        heading: "The 3 Board Zones & Your Goal",
+        caption: "Build a 3+ chain cleanly with 4 no-split drops!",
+        bullets: [
+          "Cols 1-2 (Left): Main Chain Corner · Col 3 (Center): Keep LOW (Danger X!) · Cols 4-6 (Right): Tail & Extra Colors.",
+          "To build a 3-chain: trap 2-3 Puyos of one color under a second color, then stack the first color on top so popping the top drops into 4!",
+          "Goal: Land 4 clean no-split drops (vertical or same-height cols) and reach a 3+ Chain Ready board. Tap 💡 Hint anytime!",
         ],
         frames: [
           {
             label: "Cols 1-2 = Corner · Col 3 = Danger · Cols 4-6 = Tail",
             cells: parseBoard(["......", "......", "R.....", "RR..YG", "BBG.YG"]),
             zoneHighlight: "zones",
-            duration: 2400,
+            duration: 2100,
           },
-        ],
-      },
-      {
-        heading: "Now Build It Yourself!",
-        caption: "You make every call — zero shadowing!",
-        bullets: [
-          "Goal: Reach a 3+ Chain Ready board in 5+ drops with at most 2 split drops.",
-          "Ghost shadowing stays OFF so your eyes learn to read NEXT & THEN naturally.",
-          "Stuck? Tap 💡 Hint for a one-turn peek anytime!",
-        ],
-        frames: [
           {
-            label: "Clean 3-Chain Ready with Zero Splits!",
+            label: "Example 3-Chain Ready: Red -> Blue -> Green!",
             cells: parseBoard(["......", "......", "RBG...", "RRBG..", "BBGG.."]),
             highlight: [[0, 2], [0, 1], [1, 1]],
             duration: 2000,

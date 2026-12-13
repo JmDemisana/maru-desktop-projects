@@ -758,9 +758,6 @@ async function startFreePlay() {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
-  if (!app.seenLessons.has(stageInfo.id)) {
-    openLessonModal(stageInfo.id);
-  }
 }
 
 async function startVsBattle() {
@@ -798,9 +795,6 @@ async function startVsBattle() {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
-  if (!app.seenLessons.has(stageInfo.id)) {
-    openLessonModal(stageInfo.id);
-  }
 }
 
 async function startMistakeReplay(pm) {
@@ -831,9 +825,6 @@ async function startMistakeReplay(pm) {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
-  if (!app.seenLessons.has(stageInfo.id)) {
-    openLessonModal(stageInfo.id);
-  }
 }
 
 /**
@@ -1096,7 +1087,12 @@ async function handlePieceLocked(placement) {
   app.board = stepRes.board_after;
   app.diagnosis = stepRes.diagnosis;
   app.score += stepRes.chain.total_score;
-  app.totalChigiri += stepRes.chigiri;
+  if (stepRes.chigiri > 0) {
+    app.totalChigiri += 1;
+    if (app.activeStage?.id === "live_plan_ahead" && stepRes.chain.chains === 0) {
+      showCallout("CLIFF SPLIT! Try vertical or even cols");
+    }
+  }
   app.totalChainsFired += stepRes.chain.chains;
   app.maxSingleChain = Math.max(app.maxSingleChain, stepRes.chain.chains);
   app.movesPlayed += 1;
@@ -1251,11 +1247,23 @@ function renderReviewStrip(review) {
   dom.reviewGradePill.textContent = map[review.grade] || review.grade.toUpperCase();
   dom.reviewGradePill.className = `grade-pill ${review.grade}`;
 
+  const tagNames = {
+    buried_trigger: "Buried Trigger",
+    ignored_next_queue: "Better Lookahead",
+    choked_col3: "Col 3 Blocked",
+    broken_gtr_conflict: "Sock Color Leak",
+    premature_pop: "Early Pop",
+    missed_key_bridge: "Missed Key Puyo",
+    excessive_chigiri: "Cliff Split",
+    top_out_risk: "Danger Col 3",
+    overcommitted_counter: "Saved Main?",
+    failed_to_counter: "Counter Timing",
+  };
   dom.reviewTagsRow.innerHTML = "";
   for (const tag of review.mistake_tags || []) {
     const span = document.createElement("span");
     span.className = "mistake-tag";
-    span.textContent = tag.replace(/_/g, " ");
+    span.textContent = tagNames[tag] || tag.replace(/_/g, " ");
     dom.reviewTagsRow.appendChild(span);
   }
 

@@ -55,15 +55,15 @@ impl MistakeTag {
     pub fn label(self) -> &'static str {
         match self {
             MistakeTag::BuriedTrigger => "Buried GTR Trigger",
-            MistakeTag::IgnoredNextQueue => "Missed Next Queue Plan",
+            MistakeTag::IgnoredNextQueue => "Better Lookahead",
             MistakeTag::ChokedCol3 => "Choked Column 3",
-            MistakeTag::BrokenGtrConflict => "GTR Color Conflict",
-            MistakeTag::PrematurePop => "Premature Early Pop",
-            MistakeTag::MissedKeyBridge => "Missed Key Puyo Bridge",
-            MistakeTag::ExcessiveChigiri => "Avoidable Split Drop",
-            MistakeTag::TopOutRisk => "Death Column Risk",
-            MistakeTag::OvercommittedCounter => "Overcommitted Main Chain",
-            MistakeTag::FailedToCounter => "Missed Winning Counter",
+            MistakeTag::BrokenGtrConflict => "Sock Color Leak",
+            MistakeTag::PrematurePop => "Early Pop",
+            MistakeTag::MissedKeyBridge => "Missed Key Puyo",
+            MistakeTag::ExcessiveChigiri => "Cliff Split Drop",
+            MistakeTag::TopOutRisk => "Danger Column 3",
+            MistakeTag::OvercommittedCounter => "Overcommitted Main",
+            MistakeTag::FailedToCounter => "Missed Counter",
         }
     }
 }
@@ -272,7 +272,7 @@ fn describe_placement(pair: Pair, pl: Placement, after: &Board, res_chains: u32,
             (pair.child, pair.axis, cx + 1, ax + 1)
         };
         format!(
-            "Flat across Cols {} & {} ({} left, {} right)",
+            "Sideways across Cols {} & {} ({} left, {} right)",
             lcol,
             rcol,
             color_name(lc),
@@ -289,21 +289,29 @@ fn describe_placement(pair: Pair, pl: Placement, after: &Board, res_chains: u32,
     } else if gtr.transition_key_placed {
         "links your 2nd floor GTR transition".to_string()
     } else if gtr.stage == GtrStage::GtrComplete && gtr.trigger_accessible {
-        format!("completes a clean GTR ({}-chain potential)", pot)
+        format!("completes a clean GTR ({}-chain ready)", pot)
     } else if pot >= 3 {
-        format!("builds toward a {}-chain potential", pot)
+        format!("builds a {}-chain setup", pot)
     } else if chigiri == 0 {
-        "keeps the board flat with zero split drop".to_string()
+        "lands cleanly together with no cliff split".to_string()
     } else {
-        "improves color grouping".to_string()
+        "pairs matching colors cleanly".to_string()
     };
 
     if let Some(np) = next_hint {
-        note.push_str(&format!(
-            " and sets up Next ({}/{})",
-            color_name(np.axis),
-            color_name(np.child)
-        ));
+        let shared = if pair.axis == np.axis || pair.axis == np.child {
+            Some(pair.axis)
+        } else if pair.child == np.axis || pair.child == np.child {
+            Some(pair.child)
+        } else {
+            None
+        };
+        if let Some(sc) = shared {
+            note.push_str(&format!(
+                " and lines up with NEXT's {}",
+                color_name(sc)
+            ));
+        }
     }
 
     format!("{}: {}.", pos_text, note)
@@ -548,24 +556,29 @@ pub fn review_player_move(
 
     let feedback = match grade {
         MoveGrade::Brilliant => format!(
-            "Clean read! {} matches the strongest lookahead line ({}-chain potential).",
+            "Clean read! {} matches the strongest line ({}-chain ready).",
             if player_chigiri == 0 {
-                "Flat, disciplined drop that"
+                "No-split drop that"
             } else {
                 "Smart placement that"
             },
             after_pot.max(player_res.chains)
         ),
         MoveGrade::Good => format!(
-            "Solid placement! Keeps your board healthy ({}-chain potential). Slight alternative: {}",
+            "Solid placement! Keeps your board clean ({}-chain ready). Another option: {}",
             after_pot.max(player_res.chains),
             best.reason
         ),
         MoveGrade::Inaccuracy => {
-            if let Some(tag) = tags.first() {
-                format!("Small slip ({}). Cleaner line: {}", tag.label(), best.reason)
+            if player_chigiri > 0 && best.chigiri == 0 {
+                format!(
+                    "Uneven split drop! One half hung over a cliff and fell slower. Cleaner: {}",
+                    best.reason
+                )
+            } else if let Some(tag) = tags.first() {
+                format!("Small slip ({}). Cleaner: {}", tag.label(), best.reason)
             } else {
-                format!("Playable, though Next queue favored another spot. Better: {}", best.reason)
+                format!("Playable! A cleaner spot was: {}", best.reason)
             }
         }
         MoveGrade::Mistake | MoveGrade::Blunder => {
@@ -576,28 +589,40 @@ pub fn review_player_move(
                 )
             } else if tags.contains(&MistakeTag::PrematurePop) {
                 format!(
-                    "Premature pop! Firing that {}-chain broke your {}-chain build underneath. Better: {}",
+                    "Early pop! Firing that {}-chain broke your {}-chain build underneath. Better: {}",
                     player_res.chains, prev_pot, best.reason
                 )
             } else if tags.contains(&MistakeTag::BrokenGtrConflict) {
                 format!(
-                    "Color conflict! That color collides with your GTR trigger or hook. Better: {}",
+                    "Sock color leak! That color touches your GTR Foot or Sock early. Better: {}",
                     best.reason
                 )
             } else if tags.contains(&MistakeTag::MissedKeyBridge) {
                 format!(
-                    "Missed key puyo! You had the exact color to bridge your suspended chain. Better: {}",
+                    "Missed Key Puyo! You had the exact color to bridge your suspended chain. Better: {}",
                     best.reason
                 )
             } else if tags.contains(&MistakeTag::ChokedCol3) {
                 format!(
-                    "Column 3 is choking! Stacking the death column without a cushion traps your transition. Better: {}",
+                    "Column 3 is choking! Stacking the Danger column without a cushion traps your transition. Better: {}",
                     best.reason
+                )
+            } else if tags.contains(&MistakeTag::ExcessiveChigiri)
+                || (player_chigiri > 0 && best.chigiri == 0)
+            {
+                format!(
+                    "Cliff split drop! Placing sideways across uneven heights separated your pair and lost tempo. Better: {}",
+                    best.reason
+                )
+            } else if best.potential_chains > after_pot && best.potential_chains >= 2 {
+                format!(
+                    "That spot leaves a {}-chain setup on the table (your drop left {}-ch). Better: {}",
+                    best.potential_chains, after_pot, best.reason
                 )
             } else {
                 format!(
-                    "Missed Next queue synergy (-{:.0} eval). Better line: {}",
-                    score_loss, best.reason
+                    "Stronger shape available here! Better: {}",
+                    best.reason
                 )
             }
         }

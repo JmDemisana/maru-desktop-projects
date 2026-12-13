@@ -59,8 +59,8 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             number: 1,
             skill_key: "planning_ahead".to_string(),
             title: "Plan Ahead".to_string(),
-            subtitle: "Active + Next + 3 Board Zones".to_string(),
-            goal_text: "Build a 3+ chain ready board with smooth drops and at most 2 split drops.".to_string(),
+            subtitle: "Read NEXT & Avoid Cliff Splits".to_string(),
+            goal_text: "Land 4 clean no-split drops (vertical or same-height cols), read NEXT together, and build a 3+ chain ready board!".to_string(),
             rng_note: "Fresh Board".to_string(),
             icon: "🔭".to_string(),
             accent: "#2492ff".to_string(),
@@ -452,22 +452,30 @@ fn build_checklist(
             ]
         }
         "live_plan_ahead" => {
-            let s1 = moves_played >= 5;
-            let s2 = total_chigiri <= 2;
+            let clean_drops = moves_played.saturating_sub(total_chigiri);
+            let col3_h = board.col_height(2);
+            let s1 = clean_drops >= 4;
+            let s2 = moves_played >= 4 && col3_h <= 5;
             let s3 = pot_chains >= 3;
             vec![
                 ChecklistStep {
-                    label: format!("Keep drops flat: splits used {}/2 max", total_chigiri),
-                    done: s2 && s1,
-                    active: !s1,
-                },
-                ChecklistStep {
-                    label: format!("Place 5+ pairs reading NEXT & THEN ({}/5)", moves_played.min(5)),
+                    label: format!(
+                        "Land 4 clean no-split drops: vertical or even cols ({}/4)",
+                        clean_drops.min(4)
+                    ),
                     done: s1,
                     active: !s1,
                 },
                 ChecklistStep {
-                    label: format!("Build 3+ Chain Threat ({}/3 ch)", pot_chains.min(3)),
+                    label: format!(
+                        "Keep Danger Col 3 low (under Row 6 — now Row {})",
+                        col3_h
+                    ),
+                    done: s2,
+                    active: col3_h > 5,
+                },
+                ChecklistStep {
+                    label: format!("Build 3+ Chain Ready board ({}/3 ch)", pot_chains.min(3)),
                     done: s3,
                     active: s1 && !s3,
                 },
@@ -549,17 +557,19 @@ pub fn compute_live_turn_guidance(
     // 1. Evaluate stage completion & progress bar
     let (progress_pct, progress_label, stage_cleared, clear_message) = match stage_id {
         "live_plan_ahead" => {
-            let chain_part = (pot_chains.min(3) * 24) as u8;
-            let move_part = (moves_played.min(6) * 5) as u8;
-            let pct = (chain_part + move_part).min(100);
-            let cleared =
-                pot_chains >= 3 && moves_played >= 5 && total_chigiri <= 2 && !board.is_topped_out();
-            let label = format!("Chain Ready: {}/3 · Splits: {}/2", pot_chains, total_chigiri);
-            let msg = format!(
-                "Awesome RNG reading! You built a {}-chain threat cleanly with only {} split drop{}!",
+            let clean_drops = moves_played.saturating_sub(total_chigiri);
+            let chain_part = (pot_chains.min(3) * 20) as u8;
+            let clean_part = (clean_drops.min(4) * 10) as u8;
+            let pct = (chain_part + clean_part).min(100);
+            let cleared = pot_chains >= 3 && clean_drops >= 4 && !board.is_topped_out();
+            let label = format!(
+                "Chain Ready: {}/3 · Clean Drops: {}/4",
                 pot_chains,
-                total_chigiri,
-                if total_chigiri == 1 { "" } else { "s" }
+                clean_drops.min(4)
+            );
+            let msg = format!(
+                "Awesome planning! You read NEXT cleanly ({} no-split drops) and set up a {}-chain ready board!",
+                clean_drops, pot_chains
             );
             (if cleared { 100 } else { pct }, label, cleared, msg)
         }
@@ -1223,6 +1233,173 @@ pub fn compute_live_turn_guidance(
         }
     }
 
+    // Stage 1: Concrete NEXT lookahead + cliff split coaching!
+    if stage_id == "live_plan_ahead" {
+        let clean_drops = moves_played.saturating_sub(total_chigiri);
+        let heights = board.heights();
+        let mut biggest_cliff: (usize, usize) = (0, 0);
+        for x in 0..5 {
+            let diff = heights[x].abs_diff(heights[x + 1]);
+            if diff > biggest_cliff.1 {
+                biggest_cliff = (x, diff);
+            }
+        }
+        let shared_with_next = next1.and_then(|n| {
+            if active.axis == n.axis || active.axis == n.child {
+                Some(active.axis)
+            } else if active.child == n.axis || active.child == n.child {
+                Some(active.child)
+            } else {
+                None
+            }
+        });
+
+        if pot_chains >= 3 && clean_drops < 4 {
+            let rem = 4 - clean_drops;
+            return LiveTurnGuidance {
+                action_badge: format!("{} CLEAN DROP{} LEFT!", rem, if rem == 1 { "" } else { "S" }),
+                badge_tone: "mint".to_string(),
+                mood: "cheer".to_string(),
+                coach_line: format!(
+                    "Your {}-chain is already ready! Land {} more clean drop{} (stand {} vertically in one column, or sideways across two SAME-height columns) to clear Stage 1!",
+                    pot_chains,
+                    rem,
+                    if rem == 1 { "" } else { "s" },
+                    pair_label(active)
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: lands_right,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
+        if clean_drops >= 4 && pot_chains < 3 {
+            let how_line = match pot_chains {
+                0 => format!(
+                    "Clean drops done! Now build a chain with {}: put 2-3 of one color down low, lay a DIFFERENT color right on top of it, then perch 1-2 of the bottom color above that so popping the top drops into 4!",
+                    pair_label(active)
+                ),
+                1 => format!(
+                    "1-chain spotted! To make it a 2-chain with {}, stack a second color beside or underneath your trigger so clearing link 1 drops link 2 together!",
+                    pair_label(active)
+                ),
+                _ => format!(
+                    "2-chain ready! Just 1 more link to clear Stage 1 — use {} to trap a 3rd color above or behind your 2-chain (or tap 💡 Hint to see a 3-chain idea)!",
+                    pair_label(active)
+                ),
+            };
+            return LiveTurnGuidance {
+                action_badge: if pot_chains == 2 {
+                    "ONE MORE LINK! (2/3)".to_string()
+                } else {
+                    "LINK INTO A 3-CHAIN!".to_string()
+                },
+                badge_tone: "sky".to_string(),
+                mood: "sparkle".to_string(),
+                coach_line: how_line,
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: lands_right,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
+        if let Some(sh) = shared_with_next {
+            let n_lbl = next1.map(pair_label).unwrap_or_default();
+            return LiveTurnGuidance {
+                action_badge: format!("NEXT SHARES {}!", color_name(sh).to_uppercase()),
+                badge_tone: "mint".to_string(),
+                mood: "sparkle".to_string(),
+                coach_line: format!(
+                    "Lookahead match! Both {} and NEXT ({}) have {}! Drop vertically (or across two equal-height cols for zero split) so NEXT's {} can connect right onto it!",
+                    pair_label(active),
+                    n_lbl,
+                    color_name(sh),
+                    color_name(sh)
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: lands_right,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
+        if active.axis == active.child {
+            let n_note = next1
+                .map(|n| format!(" NEXT is {} — check which side wants them!", pair_label(n)))
+                .unwrap_or_default();
+            return LiveTurnGuidance {
+                action_badge: format!("DOUBLE {}!", color_name(active.axis).to_uppercase()),
+                badge_tone: "sky".to_string(),
+                mood: "happy".to_string(),
+                coach_line: format!(
+                    "Easy zero-split pair ({})! Stand it vertically in one column or lay it across two equal-height columns to start a clean color group!{}",
+                    pair_label(active),
+                    n_note
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: lands_right,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
+        if biggest_cliff.1 >= 2 {
+            return LiveTurnGuidance {
+                action_badge: "WATCH THE CLIFF!".to_string(),
+                badge_tone: "gold".to_string(),
+                mood: "thinking".to_string(),
+                coach_line: format!(
+                    "Careful of the height gap between Col {} and Col {}! Dropping sideways over uneven heights causes a slow split drop — drop {} vertically or fill the lower side cleanly!",
+                    biggest_cliff.0 + 1,
+                    biggest_cliff.0 + 2,
+                    pair_label(active)
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: lands_right,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
+        let n_lbl = next1
+            .map(|n| format!(" NEXT is {}.", pair_label(n)))
+            .unwrap_or_default();
+        return LiveTurnGuidance {
+            action_badge: "CLEAN DROP & PAIR!".to_string(),
+            badge_tone: "sky".to_string(),
+            mood: "happy".to_string(),
+            coach_line: format!(
+                "Drop {} vertically in one column or sideways on two same-height columns (no split!), pairing matching colors on Cols 1-2 or 4-6 while keeping Col 3 low!{}",
+                pair_label(active),
+                n_lbl
+            ),
+            checklist,
+            recommended_placement: best_pl,
+            throw_to_side: lands_right,
+            stage_progress_pct: progress_pct,
+            stage_progress_label: progress_label,
+            stage_cleared,
+            clear_message,
+        };
+    }
+
     if lands_right && gtr.core_matches >= 3 {
         return LiveTurnGuidance {
             action_badge: "TOSS TO RIGHT →".to_string(),
@@ -1329,6 +1506,29 @@ mod tests {
             "Expected Trigger Conversion callout for (Green, Yellow): {:?}",
             g
         );
+    }
+
+    #[test]
+    fn test_stage1_plan_ahead_shared_next_and_non_bricking_clean_drops() {
+        let b = Board::from_rows_top_down(&["RBG...", "RRBG..", "BBGG.."]);
+        // Even if player had 5 earlier splits, landing 4 clean drops (9 moves - 5 splits = 4) + 3-chain clears!
+        let g = compute_live_turn_guidance(
+            &b,
+            &Board::new(),
+            Pair::new(BLUE, YELLOW),
+            Some(Pair::new(BLUE, RED)),
+            Some(Pair::new(GREEN, RED)),
+            "live_plan_ahead",
+            CoachGoal::PlanAhead,
+            0,
+            9,
+            5,
+            0,
+            0,
+            0,
+        );
+        assert!(g.stage_cleared, "Stage 1 should recover and clear once 4 clean drops + 3-chain are met");
+        assert!(g.action_badge.contains("BLUE"), "Expected shared NEXT Blue callout: {:?}", g);
     }
 
     #[test]
