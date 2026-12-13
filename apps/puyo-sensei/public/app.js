@@ -87,6 +87,7 @@ const app = {
   profile: null,
   recommendedSkill: "planning_ahead",
   liveStages: [],
+  selectedStageIdx: 1, // Default spotlight on Stage 2 (GTR) or first unfinished!
   currentScreen: "title", // "title" | "stages" | "arena"
   returnScreen: "title",
 
@@ -156,9 +157,18 @@ const dom = {
   titleRematchSub: document.getElementById("title-rematch-sub"),
   titlePresetSub: document.getElementById("title-preset-sub"),
 
-  // Stage Select
+  // Stage Select Adventure Map
   stagesRankChip: document.getElementById("stages-rank-chip"),
   liveStagesGrid: document.getElementById("live-stages-grid"),
+  siStageNum: document.getElementById("si-stage-num"),
+  siStatusPill: document.getElementById("si-status-pill"),
+  siPreviewCanvas: document.getElementById("si-preview-canvas"),
+  siTitle: document.getElementById("si-title"),
+  siSubtitle: document.getElementById("si-subtitle"),
+  siRngChip: document.getElementById("si-rng-chip"),
+  siGoal: document.getElementById("si-goal"),
+  siPlayBtn: document.getElementById("si-play-btn"),
+  siLessonBtn: document.getElementById("si-lesson-btn"),
 
   // Arena HUD
   arenaModeBadge: document.getElementById("arena-mode-badge"),
@@ -416,35 +426,96 @@ function renderKeyStrip() {
   `;
 }
 
+// Coordinates (%) along the winding SVG Adventure Trail (Nodes 1..4 top L->R, Nodes 5..8 bottom R->L!)
+const MAP_NODE_POSITIONS = [
+  { left: 14, top: 27 }, // Stage 1
+  { left: 37, top: 27 }, // Stage 2
+  { left: 61, top: 27 }, // Stage 3
+  { left: 85, top: 27 }, // Stage 4
+  { left: 83, top: 73 }, // Stage 5 (loops neatly around the right!)
+  { left: 60, top: 73 }, // Stage 6
+  { left: 37, top: 73 }, // Stage 7
+  { left: 14, top: 73 }, // Stage 8
+];
+
 function renderStageSelect() {
-  if (!app.profile) return;
+  if (!app.profile || app.liveStages.length === 0) return;
+
+  // Ensure selectedStageIdx is in range
+  if (app.selectedStageIdx < 0 || app.selectedStageIdx >= app.liveStages.length) {
+    const firstUnfinished = app.liveStages.findIndex(
+      (s) => !(app.profile.completed_drills || []).includes(s.id)
+    );
+    app.selectedStageIdx = firstUnfinished >= 0 ? firstUnfinished : 0;
+  }
+
   dom.liveStagesGrid.innerHTML = "";
-  for (const st of app.liveStages) {
+  app.liveStages.forEach((st, idx) => {
+    const pos = MAP_NODE_POSITIONS[idx] || { left: 50, top: 50 };
     const cleared = (app.profile.completed_drills || []).includes(st.id);
-    const isRec = !cleared && st.skill_key === app.recommendedSkill;
-    const plate = document.createElement("button");
-    plate.className = `stage-plate${cleared ? " cleared" : ""}${isRec ? " recommended" : ""}`;
-    plate.style.setProperty("--stage-accent", st.accent);
-    plate.innerHTML = `
-      <div class="sp-top">
-        <span class="sp-num">STAGE ${st.number}</span>
-        ${cleared ? `<span class="sp-badge done">★ CLEARED</span>` : isRec ? `<span class="sp-badge rec">★ PLAY NEXT</span>` : ""}
+    const selected = idx === app.selectedStageIdx;
+    const isLightColor = st.accent === "#ffd426";
+
+    const node = document.createElement("button");
+    node.className = `map-node${selected ? " selected" : ""}${cleared ? " cleared" : ""}`;
+    node.style.left = `${pos.left}%`;
+    node.style.top = `${pos.top}%`;
+    node.style.setProperty("--node-color", st.accent);
+
+    node.innerHTML = `
+      ${selected ? `<div class="node-mascot-pin">${renderMascotSvg("sparkle", 48)}</div>` : ""}
+      <div class="node-puyo-disc${isLightColor ? " dark-ink" : ""}">
+        <span class="node-num">${String(st.number).padStart(2, "0")}</span>
+        ${cleared ? `<span class="node-star-stamp">★</span>` : ""}
       </div>
-      <div class="sp-head">
-        <div class="sp-icon">${st.icon}</div>
-        <div>
-          <h3>${st.title}</h3>
-          <small>${st.subtitle}</small>
-        </div>
-      </div>
-      <p class="sp-goal">${st.goal_text}</p>
-      <div class="sp-footer">
-        <span>🎲 ${st.rng_note}</span>
-        <span>▶</span>
-      </div>
+      <span class="node-label">${st.title}</span>
     `;
-    plate.addEventListener("click", () => startLiveStage(st));
-    dom.liveStagesGrid.appendChild(plate);
+
+    node.addEventListener("click", () => {
+      if (app.selectedStageIdx === idx) {
+        startLiveStage(st);
+      } else {
+        app.selectedStageIdx = idx;
+        sound.move();
+        renderStageSelect();
+      }
+    });
+    node.addEventListener("dblclick", () => startLiveStage(st));
+    dom.liveStagesGrid.appendChild(node);
+  });
+
+  renderStageInspector();
+}
+
+function renderStageInspector() {
+  const st = app.liveStages[app.selectedStageIdx];
+  if (!st || !app.profile) return;
+  const cleared = (app.profile.completed_drills || []).includes(st.id);
+
+  dom.siStageNum.textContent = `STAGE ${st.number} OF ${app.liveStages.length}`;
+  dom.siStatusPill.textContent = cleared ? "★ CLEARED" : "READY TO PLAY";
+  dom.siStatusPill.className = `si-status-pill${cleared ? " done" : ""}`;
+  dom.siTitle.textContent = st.title;
+  dom.siSubtitle.textContent = st.subtitle;
+  dom.siRngChip.textContent = st.rng_note;
+  dom.siGoal.textContent = st.goal_text;
+
+  // Draw crisp iconic Puyo diagram of this exact stage's signature pattern!
+  const lesson = STAGE_LESSONS[st.id];
+  const pickSlide =
+    st.id === "live_gtr_builder"
+      ? lesson?.slides?.[1]
+      : st.id === "live_key_puyo" || st.id === "live_tail_extension"
+        ? lesson?.slides?.[1]
+        : lesson?.slides?.[0];
+  const sampleFrame = pickSlide?.frames?.[pickSlide.frames.length - 1];
+  if (sampleFrame) {
+    renderLessonFrame(
+      dom.siPreviewCanvas,
+      sampleFrame,
+      performance.now(),
+      app.profile?.keybinds?.colorblind_shapes || false
+    );
   }
 }
 
@@ -1533,12 +1604,20 @@ function wireEvents() {
   });
   document.getElementById("menu-controls-btn").addEventListener("click", () => openControlsModal());
 
-  // Stage Select HUD
+  // Stage Select HUD & Inspector Actions
   document.getElementById("stages-back-btn").addEventListener("click", () => {
     updateProfileDisplays();
     showScreen("title");
   });
   document.getElementById("stages-controls-btn").addEventListener("click", () => openControlsModal());
+  dom.siPlayBtn.addEventListener("click", () => {
+    const st = app.liveStages[app.selectedStageIdx];
+    if (st) startLiveStage(st);
+  });
+  dom.siLessonBtn.addEventListener("click", () => {
+    const st = app.liveStages[app.selectedStageIdx];
+    if (st) openLessonModal(st.id);
+  });
 
   // Arena HUD
   document.getElementById("arena-back-btn").addEventListener("click", () => {
@@ -1579,7 +1658,14 @@ function wireEvents() {
       renderLessonSlide();
     }
   });
-  dom.lessonPlayBtn.addEventListener("click", () => closeLessonModal());
+  dom.lessonPlayBtn.addEventListener("click", () => {
+    const targetId = app.lessonStageId;
+    closeLessonModal();
+    if (app.currentScreen === "stages" && targetId) {
+      const st = app.liveStages.find((s) => s.id === targetId);
+      if (st) startLiveStage(st);
+    }
+  });
   dom.lessonSkipBtn.addEventListener("click", () => closeLessonModal());
 
   dom.toggleAutoGhost.addEventListener("click", () => {
@@ -1717,6 +1803,29 @@ function wireEvents() {
       return;
     }
 
+    if (app.currentScreen === "stages" && !isAnyModalOpen()) {
+      if (e.code === "ArrowRight" || e.code === "KeyD") {
+        e.preventDefault();
+        app.selectedStageIdx = (app.selectedStageIdx + 1) % app.liveStages.length;
+        sound.move();
+        renderStageSelect();
+        return;
+      }
+      if (e.code === "ArrowLeft" || e.code === "KeyA") {
+        e.preventDefault();
+        app.selectedStageIdx = (app.selectedStageIdx + app.liveStages.length - 1) % app.liveStages.length;
+        sound.move();
+        renderStageSelect();
+        return;
+      }
+      if (e.code === "Enter" || e.code === "Space") {
+        e.preventDefault();
+        const st = app.liveStages[app.selectedStageIdx];
+        if (st) startLiveStage(st);
+        return;
+      }
+    }
+
     if (app.currentScreen !== "arena" || isAnyModalOpen()) return;
     if (e.target && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) return;
 
@@ -1759,6 +1868,10 @@ async function init() {
     console.error("Bootstrap error:", err);
   }
   setMascotMood("happy");
+  const firstUnfinished = app.liveStages.findIndex(
+    (s) => !(app.profile?.completed_drills || []).includes(s.id)
+  );
+  app.selectedStageIdx = firstUnfinished >= 0 ? firstUnfinished : 0;
   updateProfileDisplays();
   renderStageSelect();
   requestAnimationFrame(mainLoop);

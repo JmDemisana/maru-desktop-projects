@@ -1033,6 +1033,27 @@ pub fn compute_live_turn_guidance(
         let has_hook = hook != EMPTY && (active.axis == hook || active.child == hook);
         let has_trig = trig != EMPTY && (active.axis == trig || active.child == trig);
 
+        // Immediately catch an accidental Sock leak on Col 3 Seat / Adjacent Col 4 Row 2 / Row 4!
+        if gtr.color_conflict && hook != EMPTY {
+            return LiveTurnGuidance {
+                action_badge: "SOCK COLOR LEAK! ⚠️".to_string(),
+                badge_tone: "coral".to_string(),
+                mood: "sweat".to_string(),
+                coach_line: format!(
+                    "Careful! {} touched your Sock from Col 3 Seat, adjacent Col 4 Row 2, or Row 4 — that risks popping your Sock early! Tap Undo (U) and park extra {} over on Col 5 or 6 instead!",
+                    color_name(hook),
+                    color_name(hook)
+                ),
+                checklist,
+                recommended_placement: best_pl,
+                throw_to_side: true,
+                stage_progress_pct: progress_pct,
+                stage_progress_label: progress_label,
+                stage_cleared,
+                clear_message,
+            };
+        }
+
         if gtr.stage == GtrStage::Empty {
             let next_str = next1
                 .map(|n| format!(" (NEXT is {})", pair_label(n)))
@@ -1097,6 +1118,7 @@ pub fn compute_live_turn_guidance(
             let floor_hook_done = board.get(0, 0) == hook && board.get(1, 0) == hook;
             let trig_done =
                 board.get(0, 1) == trig && board.get(1, 1) == trig && board.get(0, 2) == trig;
+            let seat_empty = board.col_height(2) == 0;
             let line = if !floor_hook_done && has_hook {
                 format!(
                     "Your Sock color ({}) is here! Put 2 {}s on the floor (Cols 1 & 2 Row 1) as the sole of the sock!",
@@ -1110,11 +1132,17 @@ pub fn compute_live_turn_guidance(
                     color_name(trig),
                     color_name(hook)
                 )
+            } else if seat_empty && has_hook {
+                format!(
+                    "Careful with {}! Col 3 Row 1 is still empty — NEVER drop your Sock color ({}) on Col 3 Row 1 or it touches your bottom Sock and pops early! Put {} on Col 2 Row 3 or toss it to Col 5-6 until a DIFFERENT color sits at Col 3 Row 1!",
+                    pair_label(active),
+                    color_name(hook),
+                    color_name(hook)
+                )
             } else {
                 format!(
-                    "Your Sock color ({}) arrived! Wrap the cuff & toe-cap at Col 2 Row 3 & Col 3 Row 2 — pulling the {} Foot out snaps all 4 {}s together!",
+                    "Your Sock color ({}) arrived! Wrap the cuff & toe-cap at Col 2 Row 3 & Col 3 Row 2 — and keep extra {} OFF adjacent Col 4 Row 2 so it never pops early!",
                     color_name(hook),
-                    color_name(trig),
                     color_name(hook)
                 )
             };
@@ -1156,12 +1184,12 @@ pub fn compute_live_turn_guidance(
             }
             if !gtr.cushion_ready && (has_hook || has_trig) && lands_right {
                 return LiveTurnGuidance {
-                    action_badge: "TOSS TO RIGHT →".to_string(),
+                    action_badge: "TOSS TO COL 5-6 →".to_string(),
                     badge_tone: "gold".to_string(),
                     mood: "thinking".to_string(),
                     coach_line: format!(
-                        "Don't put {} or {} on Row 4 or it will collide with GTR! Toss {} neatly to Cols 4-6 while waiting for a fresh 3rd cushion color!",
-                        color_name(trig),
+                        "Watch out! Keep {} away from Row 4 AND adjacent Col 4 Row 2 (right next to your {} Sock toe-cap!) so nothing fuses early — park {} safely on Cols 5-6!",
+                        pair_label(active),
                         color_name(hook),
                         pair_label(active)
                     ),

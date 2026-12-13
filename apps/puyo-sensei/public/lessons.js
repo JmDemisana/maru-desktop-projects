@@ -85,15 +85,38 @@ export const STAGE_LESSONS = {
   },
 
   live_gtr_builder: {
-    title: "Stage 2: GTR = A Foot Wearing a Sock!",
+    title: "Stage 2: GTR History, Foot & Sock, and Traps!",
     slides: [
       {
-        heading: "Picture a Foot Wearing a Sock! (Best Puyo Setup)",
-        caption: "Unlike Tetris (15+ openers), GTR is Puyo Puyo's #1 universal setup!",
+        heading: "History: What Is GTR & Why Does Everyone Use It?",
+        caption: "Named 'Great Tanaka Rensa' after Japanese Puyo pioneer Tanaka!",
+        bullets: [
+          "In the classic Puyo Puyo Tsu era, early players struggled to turn the corner cleanly out of Stairs and Sandwich.",
+          "Japanese pioneer Tanaka popularized this compact 7-puyo corner ('Great Tanaka Chain') — and it took over competitive Puyo!",
+          "Unlike Tetris (which has 15+ openers), GTR is Puyo's #1 universal setup: flexible with messy RNG, leaves a FLAT Row 4 shelf for Floor 2, and supports fast midgame stalls!",
+        ],
+        frames: [
+          {
+            label: "Compact 3x3 Corner + Flat Row 4 Shelf = Endless Flexibility!",
+            cells: parseBoard(["......", "......", "RBG...", "RRBG..", "BBGG.."]),
+            highlight: [[0, 2], [1, 2], [2, 2]],
+            duration: 2100,
+          },
+          {
+            label: "Turns effortlessly onto Floor 2 (4, 6, 10+ Chains!)",
+            cells: parseBoard(["......", "R.....", "YYY...", "RBG...", "RRBG..", "BBGG.."]),
+            highlight: [[0, 3], [1, 3], [2, 3], [0, 4]],
+            duration: 2100,
+          },
+        ],
+      },
+      {
+        heading: "Picture a Foot Wearing a Sock!",
+        caption: "The easiest way to see GTR forever — using ANY 2 colors!",
         bullets: [
           "THE SOCK (4 Blue): Sole under the foot (Cols 1-2 Row 1) + cuff over toes (Col 2 Row 3) + toe-cap (Col 3 Row 2).",
-          "THE FOOT (3 Red): L-shape sitting INSIDE the sock (ankle C1R3, heel C1R2, toes pointing right at C2R2)!",
-          "COL 3 SEAT: Put ANY color at Col 3 Row 1 so the sock's toe-cap has a floor to stand on!",
+          "THE FOOT (3 Red): L-shape tucked INSIDE the sock (ankle C1R3, heel C1R2, toes pointing right at C2R2)!",
+          "COL 3 SEAT: Put ANY non-Sock color at Col 3 Row 1 so the sock's toe-cap has a floor to stand on!",
         ],
         frames: [
           {
@@ -109,7 +132,7 @@ export const STAGE_LESSONS = {
             duration: 1600,
           },
           {
-            label: "Step 3: Col 3 Seat + Wrap the Top & Front of the Sock = GTR!",
+            label: "Step 3: Col 3 Seat + Wrap Top & Toe-Cap of the Sock = GTR!",
             cells: parseBoard(["......", "......", "RB....", "RRB...", "BBG..."]),
             highlight: [[1, 2], [2, 1]],
             duration: 2000,
@@ -122,7 +145,7 @@ export const STAGE_LESSONS = {
         bullets: [
           "While the Red Foot sits inside, the 4 Blue Sock pieces are held apart (can't pop early!).",
           "Drop a 4th Red on Col 1 to pull the Red Foot out!",
-          "The top of the Blue Sock drops 1 cell into the empty space — snapping ALL 4 Blues together!",
+          "The top of the Blue Sock drops 1 cell into the empty heel — snapping ALL 4 Blues together!",
         ],
         frames: [
           {
@@ -152,22 +175,51 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Build Your Own Foot & Sock With Random RNG!",
-        caption: "Any 2 colors work — toss 3rd/4th colors to Cols 4-6!",
+        heading: "DANGER TRAPS: Don't Leak Your Sock Color Right!",
+        caption: "The #1 way players accidentally blow up their own GTR!",
         bullets: [
-          "Whatever 2 colors you start on Cols 1-2 become your Sock & Foot!",
-          "Got a 3rd or 4th color? Put 1 at Col 3 Row 1 (seat), and toss extras cleanly to Cols 4-6!",
-          "NEVER dump random colors on Col 1 or you trap the ankle of your Foot!",
+          "TRAP 1 — Col 3 Seat = Sock Color: Putting Blue on Col 3 Row 1 connects to your bottom Blues and pops early!",
+          "TRAP 2 — Adjacent Right Col (Col 4 Row 2) = Sock Color: Putting Blue right beside your toe-cap (C3R2) fuses Col 4 into your Sock so any stray Blue explodes it!",
+          "TRAP 3 — Sock on Row 4 (C2R4 / C3R3): Never stack extra Sock pieces directly above your cuff/toe-cap!",
         ],
         frames: [
           {
-            label: "Bad RNG (Green/Yellow)? Toss them to Cols 4-6!",
+            label: "TRAP 1: Sock color on Col 3 Seat -> POPS YOUR SOCK EARLY!",
+            cells: parseBoard(["......", "......", "RB....", "RRB...", "BBB..."]),
+            flash: [[0, 0], [1, 0], [2, 0], [2, 1]],
+            duration: 1600,
+          },
+          {
+            label: "TRAP 2: Sock color on Col 4 Row 2 touches your toe-cap -> DANGER!",
+            cells: parseBoard(["......", "......", "RB....", "RRBB..", "BBGG.."]),
+            highlight: [[2, 1], [3, 1]],
+            duration: 1700,
+          },
+          {
+            label: "SAFE FIX: Park extra Sock colors far right on Col 5 or Col 6!",
+            cells: parseBoard(["......", "......", "RB....", "RRBG.B", "BBGG.B"]),
+            highlight: [[5, 0], [5, 1]],
+            duration: 1800,
+          },
+        ],
+      },
+      {
+        heading: "Pro Considerations for Messy Random RNG!",
+        caption: "How to build GTR cleanly on EVERY random opening!",
+        bullets: [
+          "Any 2 colors work: your first 2 colors on Cols 1-2 dynamically pick your Sock & Foot.",
+          "Toss off-colors neatly to Cols 4-6 (pair them cleanly for a tail — don't make chaotic junk!).",
+          "Never bury Col 1's ankle with a stray color, and never tower Col 3 (the Death Column!) above the walls.",
+        ],
+        frames: [
+          {
+            label: "Bad RNG (Green/Yellow)? Pair them cleanly on Cols 4-6!",
             cells: parseBoard(["......", "......", "R.....", "RR..YG", "BBG.YG"]),
             zoneHighlight: "right",
             duration: 1800,
           },
           {
-            label: "Wait calmly until your Sock color arrives -> 7/7 GTR Complete!",
+            label: "Wait calmly for your Sock color -> Clean 7/7 GTR + Tail Ready!",
             cells: parseBoard(["......", "......", "RB..YG", "RRB.YG", "BBG.YG"]),
             highlight: [[1, 2], [2, 1]],
             duration: 1800,

@@ -164,14 +164,29 @@ fn assess_gtr_side(board: &Board, mirrored: bool) -> GtrAssessment {
     // - Cushion (0,3) matching Trigger A causes premature pop
     // - (1,3) matching Hook B causes hook interference
     // - (2,2) matching Hook B merges into (2,1)
+    // - (2,0) matching Hook B (Col 3 Seat = Sock!) touches (1,0) and fuses bottom sock early!
+    // - (3,1) matching Hook B (Adjacent Right Col 4 Row 2 = Sock!) touches toe-cap (2,1) and causes accidental pops!
+    let c20 = get(2, 0);
     let c22 = get(2, 2);
+    let c31 = get(3, 1);
     let mut color_conflict = false;
+    let mut sock_adjacent_leak = false;
     if best_a != EMPTY && c03 == best_a && c02 == best_a {
-        // Note: (0,3)==A when (0,1),(1,1),(0,2) are A would already pop unless A is incomplete
         color_conflict = true;
     }
-    if best_b != EMPTY && ((c13 == best_b && c12 == best_b) || (c22 == best_b && c21 == best_b)) {
-        color_conflict = true;
+    if best_b != EMPTY {
+        if (c13 == best_b && c12 == best_b) || (c22 == best_b && c21 == best_b) {
+            color_conflict = true;
+            sock_adjacent_leak = true;
+        }
+        if c20 == best_b && (c10 == best_b || c21 == best_b) {
+            color_conflict = true;
+            sock_adjacent_leak = true;
+        }
+        if c31 == best_b && c21 == best_b {
+            color_conflict = true;
+            sock_adjacent_leak = true;
+        }
     }
 
     // Cushion detection (Zabuton): (0,3) & (1,3) same color D != A, D != B (optionally (2,3) or (0,4))
@@ -282,9 +297,15 @@ fn assess_gtr_side(board: &Board, mirrored: bool) -> GtrAssessment {
             color_name(best_b)
         ),
         GtrStage::Broken => {
-            if color_conflict {
+            if sock_adjacent_leak {
                 format!(
-                    "Color conflict in {} GTR! Keep cushion colors separate from {} trigger and {} hook.",
+                    "Sock color leak! {} touched your Sock from Col 3 Seat, Col 4 Row 2, or Row 4 — keep extra {} away from your Sock's toe-cap so it doesn't fuse or pop early!",
+                    color_name(best_b),
+                    color_name(best_b)
+                )
+            } else if color_conflict {
+                format!(
+                    "Color conflict in {} GTR! Keep cushion colors separate from {} Foot and {} Sock.",
                     side_label,
                     color_name(best_a),
                     color_name(best_b)
@@ -764,5 +785,21 @@ mod tests {
         ]);
         let gtr = assess_gtr(&b);
         assert!(gtr.trigger_buried, "Expected buried trigger to be detected: {:?}", gtr);
+    }
+
+    #[test]
+    fn test_gtr_sock_adjacent_right_column_conflict() {
+        // Putting Blue (Sock color) at Col 4 Row 2 (3,1) right next to Sock toe-cap (2,1) MUST trigger color_conflict!
+        let b = Board::from_rows_top_down(&[
+            "RB....",
+            "RRBB..",
+            "BBGG..",
+        ]);
+        let gtr = assess_gtr(&b);
+        assert!(
+            gtr.color_conflict,
+            "Expected adjacent right column Sock leak (Col 4 Row 2) to trigger color_conflict: {:?}",
+            gtr
+        );
     }
 }

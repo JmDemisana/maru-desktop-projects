@@ -75,13 +75,13 @@
       </div>
     </section>
 
-    <!-- ==================== SCREEN 2: PUYO ADVENTURE STAGE SELECT ==================== -->
+    <!-- ==================== SCREEN 2: PUYO ADVENTURE WORLD MAP ==================== -->
     <section class="screen" id="screen-stages">
       <div class="puyo-top-banner">
         <button class="ink-btn ib-white" id="stages-back-btn">◀ TITLE</button>
         <div class="banner-center">
           <span class="banner-sub-pill">100% REAL RANDOM RNG</span>
-          <strong>SELECT DOJO STAGE</strong>
+          <strong>DOJO ADVENTURE MAP</strong>
         </div>
         <div class="hud-right-group">
           <div class="rank-pill-sm" id="stages-rank-chip">★ Puyo Sprout</div>
@@ -89,7 +89,54 @@
         </div>
       </div>
 
-      <div class="stages-grid" id="live-stages-grid"></div>
+      <div class="adventure-layout">
+        <!-- Left/Center: Open Sunny Winding Adventure Path with 8 Glossy Puyo Nodes -->
+        <div class="adventure-map-area" id="adventure-map-area">
+          <svg class="map-trail-svg" viewBox="0 0 800 500" preserveAspectRatio="none" aria-hidden="true">
+            <!-- Outer navy ink trail + crisp white dashed inner path winding through Nodes 1 -> 8 -->
+            <path d="M 110 135 C 210 75, 290 195, 385 135 C 480 75, 560 185, 685 135 C 755 160, 745 335, 665 365 C 565 405, 480 305, 390 365 C 295 425, 210 310, 115 365"
+                  fill="none" stroke="#172e6b" stroke-width="18" stroke-linecap="round"/>
+            <path d="M 110 135 C 210 75, 290 195, 385 135 C 480 75, 560 185, 685 135 C 755 160, 745 335, 665 365 C 565 405, 480 305, 390 365 C 295 425, 210 310, 115 365"
+                  fill="none" stroke="#fffef7" stroke-width="10" stroke-linecap="round" stroke-dasharray="16 14"/>
+          </svg>
+          <div class="map-nodes-layer" id="live-stages-grid"></div>
+        </div>
+
+        <!-- Right: Compact High-Craft Stage Preview Panel (Zero Dead Space!) -->
+        <aside class="stage-inspector" id="stage-inspector">
+          <div class="si-top-bar" id="si-top-bar">
+            <span class="si-stage-num" id="si-stage-num">STAGE 2</span>
+            <span class="si-status-pill" id="si-status-pill">NEXT UP</span>
+          </div>
+
+          <div class="si-preview-row">
+            <div class="si-board-frame">
+              <canvas id="si-preview-canvas" width="132" height="154"></canvas>
+            </div>
+            <div class="si-title-col">
+              <h2 id="si-title">What Is GTR?</h2>
+              <div class="si-subtitle" id="si-subtitle">A Foot Wearing a Sock (King Setup!)</div>
+              <div class="si-rng-chip" id="si-rng-chip">Empty board · Toss bad colors right</div>
+            </div>
+          </div>
+
+          <p class="si-goal" id="si-goal">
+            Build a real 7/7 GTR core yourself from random RNG by tossing off-colors right.
+          </p>
+
+          <div class="si-actions">
+            <button class="puyo-btn pb-green menu-sm si-play-btn" id="si-play-btn">
+              <span class="m-badge">▶</span>
+              <span class="m-text">
+                <strong>PLAY STAGE</strong>
+                <small>100% Live Random RNG</small>
+              </span>
+            </button>
+            <button class="mini-puyo-btn mp-yellow" id="si-lesson-btn">📖 Watch Concept Lesson First</button>
+          </div>
+          <div class="si-key-hint">Tip: Use <kbd>←</kbd> <kbd>→</kbd> to walk the map &amp; <kbd>Enter</kbd> to start!</div>
+        </aside>
+      </div>
     </section>
 
     <!-- ==================== SCREEN 3: PUYO PUYO ARCADE ARENA ==================== -->

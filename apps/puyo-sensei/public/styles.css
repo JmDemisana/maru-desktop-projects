@@ -331,103 +331,249 @@ html, body {
   transition: width 0.25s ease-out;
 }
 
-/* ==================== 1-SCREEN 4x2 PUYO STAGE SELECT ==================== */
-.stages-grid {
+/* ==================== PUYO ADVENTURE WORLD MAP STAGE SELECT ==================== */
+.adventure-layout {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding: 16px 20px 20px 20px;
+  grid-template-columns: 1.55fr minmax(330px, 390px);
+  gap: 20px;
+  padding: 18px 24px 22px 24px;
+  align-items: center;
   overflow: hidden;
 }
 
-.stage-plate {
-  background: var(--cream);
-  color: var(--ink);
-  border: 3.5px solid var(--ink);
-  border-radius: 20px;
-  padding: 12px 14px;
+.adventure-map-area {
+  position: relative;
+  width: 100%;
+  height: min(500px, calc(100vh - 110px));
+}
+
+.map-trail-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 5px 0 rgba(23, 46, 107, 0.25));
+}
+
+.map-nodes-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  align-items: center;
   gap: 6px;
-  cursor: pointer;
-  text-align: left;
   font-family: inherit;
-  box-shadow: 0 6px 0 var(--ink);
-  transition: transform 0.1s;
-  position: relative;
-  overflow: hidden;
+  transition: transform 0.14s cubic-bezier(0.22, 1.4, 0.36, 1);
+  z-index: 2;
 }
-.stage-plate::after {
+.map-node:hover { transform: translate(-50%, -55%) scale(1.06); z-index: 5; }
+.map-node.selected { transform: translate(-50%, -55%) scale(1.1); z-index: 6; }
+
+.node-puyo-disc {
+  position: relative;
+  width: 78px;
+  height: 74px;
+  border-radius: 50% 50% 46% 46% / 56% 56% 44% 44%;
+  background: var(--node-color, var(--p-blue));
+  border: 4px solid var(--ink);
+  box-shadow: 0 6px 0 var(--ink), inset 0 -10px 0 rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+.node-puyo-disc.dark-ink { color: var(--ink); }
+.node-puyo-disc::before {
   content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 9px;
-  background: var(--stage-accent, var(--p-blue));
-  border-bottom: 2.5px solid var(--ink);
+  top: 7px;
+  left: 14px;
+  width: 22px;
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.65);
+  transform: rotate(-22deg);
 }
-.stage-plate:hover { transform: translateY(-4px); }
-.stage-plate:active { transform: translateY(2px); box-shadow: 0 3px 0 var(--ink); }
-.stage-plate.recommended { background: #fffbe0; }
+.map-node.selected .node-puyo-disc {
+  box-shadow: 0 6px 0 var(--ink), 0 0 0 6px #ffe033, inset 0 -10px 0 rgba(0, 0, 0, 0.18);
+}
 
-.sp-top {
+.node-num {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 2px 0 rgba(23, 46, 107, 0.35);
+}
+.node-puyo-disc.dark-ink .node-num { text-shadow: none; }
+
+.node-star-stamp {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--p-yellow);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  font-size: 14px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.node-mascot-pin {
+  position: absolute;
+  top: -46px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 48px;
+  height: 48px;
+  pointer-events: none;
+  animation: puyoHop 1.4s ease-in-out infinite;
+  filter: drop-shadow(0 3px 0 rgba(23, 46, 107, 0.35));
+}
+
+.node-label {
+  background: var(--cream);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 99px;
+  padding: 3px 11px;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 var(--ink);
+}
+.map-node.selected .node-label {
+  background: var(--p-yellow);
+}
+
+/* Right Compact Stage Preview Inspector */
+.stage-inspector {
+  background: var(--cream);
+  border: 4px solid var(--ink);
+  border-radius: 24px;
+  padding: 16px 18px;
+  box-shadow: 0 8px 0 var(--ink), 0 18px 34px rgba(23, 46, 107, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.si-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
 }
 
-.sp-num {
-  font-size: 11px;
+.si-stage-num {
+  font-size: 12px;
   font-weight: 900;
-  padding: 2px 10px;
+  letter-spacing: 0.8px;
+  padding: 3px 12px;
   border-radius: 99px;
   background: var(--ink);
   color: #ffffff;
 }
 
-.sp-badge {
-  font-size: 10.5px;
-  font-weight: 900;
-  padding: 2px 9px;
-  border-radius: 99px;
-  border: 2px solid var(--ink);
-}
-.sp-badge.done { background: var(--p-green); color: #ffffff; }
-.sp-badge.rec { background: var(--p-yellow); color: var(--ink); }
-
-.sp-head { display: flex; align-items: center; gap: 9px; }
-.sp-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--stage-accent, var(--p-blue));
-  border: 3px solid var(--ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-  flex-shrink: 0;
-  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.45);
-}
-.sp-head h3 { margin: 0; font-size: 16px; font-weight: 900; color: var(--ink); }
-.sp-head small { display: block; font-size: 11px; color: var(--ink-soft); font-weight: 800; }
-
-.sp-goal { margin: 0; font-size: 12px; line-height: 1.38; color: var(--ink); font-weight: 700; }
-
-.sp-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 7px;
-  border-top: 2px dashed rgba(23, 46, 107, 0.22);
+.si-status-pill {
   font-size: 11px;
   font-weight: 900;
+  padding: 3px 11px;
+  border-radius: 99px;
+  border: 2.5px solid var(--ink);
+  background: var(--p-yellow);
+  color: var(--ink);
+}
+.si-status-pill.done { background: var(--p-green); color: #ffffff; }
+
+.si-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.si-board-frame {
+  padding: 6px;
+  background: #dff2ff;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  flex-shrink: 0;
+}
+
+#si-preview-canvas {
+  display: block;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+}
+
+.si-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.si-title-col h2 { margin: 0; font-size: 21px; font-weight: 900; color: var(--ink); line-height: 1.15; }
+.si-subtitle { font-size: 12.5px; font-weight: 800; color: var(--ink-soft); line-height: 1.3; }
+.si-rng-chip {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: #eaf5ff;
+  border: 2px solid var(--ink);
   color: var(--p-blue-d);
+}
+
+.si-goal {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #eaf5ff;
+  border: 2.5px solid var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.si-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.si-play-btn { width: 100%; }
+
+.si-key-hint {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+.si-key-hint kbd {
+  background: var(--p-yellow);
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  padding: 0 5px;
+  color: var(--ink);
+  font-family: inherit;
+  font-weight: 900;
 }
 
 /* ==================== PUYO PUYO ARCADE ARENA ==================== */
