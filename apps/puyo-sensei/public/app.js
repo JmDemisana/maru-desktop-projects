@@ -1,8 +1,12 @@
 import {
   renderBoard,
+  renderMiniBoard,
   renderNextPair,
   renderNuisanceTray,
+  renderMascotSvg,
+  ParticleSystem,
   PALETTE,
+  COLS,
 } from "./renderer.js";
 import { generatePptQueue, PptPieceController } from "./puyo-input.js";
 import { sound } from "./audio.js";
@@ -15,13 +19,22 @@ const invoke = (cmd, args = {}) => {
 };
 
 const SKILL_META = {
-  planning_ahead: { short: "Planning Ahead", color: "#4c8dff" },
-  gtr_foundation: { short: "GTR Foundation", color: "#ec445a" },
-  transitions: { short: "Transitions", color: "#f2be2e" },
-  key_puyos: { short: "Key Puyos", color: "#a274ff" },
-  stalling: { short: "Stalling & Pokes", color: "#2bc279" },
-  counter_vs_accept: { short: "Counter vs Accept", color: "#ff8c38" },
+  planning_ahead: { short: "Planning Ahead", icon: "🔭", color: "#45a2ff" },
+  gtr_foundation: { short: "GTR Foundation", icon: "🏰", color: "#ff5778" },
+  transitions: { short: "Corner Turns", icon: "🌈", color: "#ffd23f" },
+  key_puyos: { short: "Key Puyos", icon: "🔑", color: "#b47cff" },
+  stalling: { short: "Quick Stalls", icon: "⚡", color: "#2cd488" },
+  counter_vs_accept: { short: "Counter vs Eat", icon: "🛡️", color: "#ff9442" },
 };
+
+function dojoRank(avgPct) {
+  if (avgPct >= 88) return "Tsu Legend";
+  if (avgPct >= 72) return "Midgame Ace";
+  if (avgPct >= 56) return "Key Master";
+  if (avgPct >= 40) return "GTR Stylist";
+  if (avgPct >= 26) return "Chain Spark";
+  return "Puyo Sprout";
+}
 
 const KEY_PRESETS = {
   arrows: {
@@ -51,12 +64,12 @@ const KEY_PRESETS = {
 const KEYBIND_FIELDS = [
   { key: "move_left", label: "Move Left" },
   { key: "move_right", label: "Move Right" },
-  { key: "soft_drop", label: "Soft Drop (Recommended in PPT)" },
-  { key: "rotate_ccw", label: "Rotate Counterclockwise (Left)" },
-  { key: "rotate_cw", label: "Rotate Clockwise (Right)" },
-  { key: "hard_drop", label: "Hard Drop (Toggleable)" },
-  { key: "preview_chain", label: "Simulate Live Chain Preview" },
-  { key: "undo_move", label: "Rewind Previous Move" },
+  { key: "soft_drop", label: "Soft Drop (Classic Puyo Feel)" },
+  { key: "rotate_ccw", label: "Spin Left (CCW)" },
+  { key: "rotate_cw", label: "Spin Right (CW)" },
+  { key: "hard_drop", label: "Hard Drop (Optional Toggle)" },
+  { key: "preview_chain", label: "Test Pop Chain Preview" },
+  { key: "undo_move", label: "Undo / Rewind Move" },
 ];
 
 function prettyKey(code) {
@@ -85,13 +98,11 @@ const app = {
   selectedTrackKey: "planning_ahead",
   currentView: "hub",
 
-  // Active Arena Mode: "practice" | "drill" | "mistake" | "sparring"
   arenaMode: "practice",
   activeDrill: null,
   activeMistake: null,
   coachGoal: "balanced_gtr",
 
-  // Board & Match State
   board: new Array(84).fill(0),
   queue: [],
   diagnosis: null,
@@ -107,26 +118,28 @@ const app = {
   elapsedSecs: 0,
   matchTimerMs: 0,
 
-  // Opponent / VS Sparring state
   opponentBoard: new Array(84).fill(0),
   opponentQueue: [],
   opponentIncoming: 0,
   opponentDiagnosis: null,
-  opponentIntent: "Observing board...",
+  opponentIntent: "Watching your stack...",
   aiStyle: "harasser",
   aiTurnTimerMs: 0,
   sparringPaused: false,
 
-  // Visual / Coach helpers
   hintGhost: null,
   lastReview: null,
   lastTacticalAnalysis: null,
   animatingChain: false,
   previewMode: false,
   flashSet: null,
-  history: [], // Ring buffer of up to 14 snapshots for undo & 2-moves-earlier Mistake Capture!
+  history: [],
 
-  // Keybind listener
+  // Arcade juice state
+  particles: new ParticleSystem(),
+  lastBounceMs: 0,
+  mascotMood: "happy",
+
   listeningKeyField: null,
   lastFrameMs: performance.now(),
 };
@@ -140,6 +153,8 @@ const dom = {
   quickHardDropLabel: document.getElementById("quick-harddrop-label"),
 
   // Hub
+  hubMascotStage: document.getElementById("hub-mascot-stage"),
+  hubRankRibbon: document.getElementById("hub-rank-ribbon"),
   hubRecTitle: document.getElementById("hub-rec-title"),
   hubRecDesc: document.getElementById("hub-rec-desc"),
   hubSkillGrid: document.getElementById("hub-skill-grid"),
@@ -159,6 +174,7 @@ const dom = {
 
   // Arena
   arenaGrid: document.getElementById("arena-grid"),
+  playfieldFrame: document.getElementById("playfield-frame"),
   arenaModeBadge: document.getElementById("arena-mode-badge"),
   playerNuisanceTray: document.getElementById("player-nuisance-tray"),
   playerCanvas: document.getElementById("player-canvas"),
@@ -166,6 +182,7 @@ const dom = {
   next2Canvas: document.getElementById("next2-canvas"),
   playerChainCallout: document.getElementById("player-chain-callout"),
   boardStatusBanner: document.getElementById("board-status-banner"),
+  bannerMascot: document.getElementById("banner-mascot"),
   bannerTitle: document.getElementById("banner-title"),
   bannerDesc: document.getElementById("banner-desc"),
   bannerActions: document.getElementById("banner-actions"),
@@ -196,6 +213,7 @@ const dom = {
   btnPauseMatch: document.getElementById("btn-pause-match"),
 
   // Coach Panel
+  arenaMascotAvatar: document.getElementById("arena-mascot-avatar"),
   coachCardEyebrow: document.getElementById("coach-card-eyebrow"),
   practiceGoalSelect: document.getElementById("practice-goal-select"),
   coachTitle: document.getElementById("coach-title"),
@@ -243,6 +261,13 @@ const controller = new PptPieceController(
   (placement) => handlePieceLocked(placement)
 );
 
+function setMascotMood(mood) {
+  app.mascotMood = mood;
+  if (dom.arenaMascotAvatar) {
+    dom.arenaMascotAvatar.innerHTML = renderMascotSvg(mood, 56);
+  }
+}
+
 function activePair() {
   return app.queue[0] || null;
 }
@@ -260,7 +285,12 @@ function showView(viewId) {
       t === viewId;
     tab.classList.toggle("active", match);
   }
-  controller.active = viewId === "arena" && !app.animatingChain && !app.previewMode && !app.sparringPaused && dom.boardStatusBanner.classList.contains("hidden");
+  controller.active =
+    viewId === "arena" &&
+    !app.animatingChain &&
+    !app.previewMode &&
+    !app.sparringPaused &&
+    dom.boardStatusBanner.classList.contains("hidden");
   if (viewId !== "arena") {
     controller.clearInput();
   }
@@ -278,7 +308,11 @@ function updateTopbarAndStats() {
   const avg = skillEntries.length
     ? Math.round(skillEntries.reduce((s, x) => s + x.mastery, 0) / skillEntries.length)
     : 20;
-  dom.overallMasteryVal.textContent = `${avg}%`;
+  const rank = dojoRank(avg);
+  dom.overallMasteryVal.textContent = rank;
+  if (dom.hubRankRibbon) {
+    dom.hubRankRibbon.textContent = `${rank} · ${avg}%`;
+  }
 
   const openMistakes = (app.profile.personal_mistakes || []).filter((m) => !m.resolved).length;
   dom.mistakeCountPill.textContent = String(openMistakes);
@@ -289,7 +323,6 @@ function updateTopbarAndStats() {
   dom.statBestChain.textContent = `${app.profile.best_chain_ever || 0} ch`;
   dom.statOpenMistakes.textContent = String(openMistakes);
 
-  // Sync overlay checkboxes
   dom.chkGtrOverlay.checked = kb.show_gtr_overlay;
   dom.chkKeyBadges.checked = kb.show_key_badges;
   dom.chkColorblind.checked = kb.colorblind_shapes;
@@ -301,55 +334,62 @@ function renderKeyStrip() {
   const kb = app.profile?.keybinds;
   if (!kb) return;
   const hdText = kb.hard_drop_enabled
-    ? `<span><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop (ON)</span>`
-    : `<span style="opacity:0.65;"><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop OFF (PPT Default)</span>`;
+    ? `<span><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop</span>`
+    : `<span style="opacity:0.6;"><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop OFF</span>`;
   dom.arenaKeyStrip.innerHTML = `
     <span><kbd>${prettyKey(kb.move_left)}</kbd>/<kbd>${prettyKey(kb.move_right)}</kbd> Move</span>
     <span><kbd>${prettyKey(kb.soft_drop)}</kbd> Soft Drop</span>
-    <span><kbd>${prettyKey(kb.rotate_ccw)}</kbd>/<kbd>${prettyKey(kb.rotate_cw)}</kbd> Rotate (2x = 180 Flip)</span>
+    <span><kbd>${prettyKey(kb.rotate_ccw)}</kbd>/<kbd>${prettyKey(kb.rotate_cw)}</kbd> Spin (2x Flip!)</span>
     ${hdText}
-    <span><kbd>${prettyKey(kb.preview_chain)}</kbd> Preview</span>
-    <span><kbd>${prettyKey(kb.undo_move)}</kbd> Rewind</span>
+    <span><kbd>${prettyKey(kb.preview_chain)}</kbd> Test Pop</span>
+    <span><kbd>${prettyKey(kb.undo_move)}</kbd> Undo</span>
   `;
 }
 
 function renderHub() {
   if (!app.profile) return;
+  dom.hubMascotStage.innerHTML = renderMascotSvg("sparkle", 104);
+
   const recTrack = app.tracks.find((t) => t.key === app.recommendedSkill) || app.tracks[0];
   const openForRec = (app.profile.personal_mistakes || []).filter(
     (m) => !m.resolved && m.skill_key === app.recommendedSkill
   ).length;
 
   if (recTrack) {
-    dom.hubRecTitle.textContent = `Focus Next: ${recTrack.title}`;
+    const meta = SKILL_META[recTrack.key] || { icon: "✨", short: recTrack.title };
+    dom.hubRecTitle.textContent = `${meta.icon} Up Next: ${meta.short}!`;
     dom.hubRecDesc.textContent =
       openForRec > 0
-        ? `You have ${openForRec} open personal mistake${openForRec > 1 ? "s" : ""} in ${recTrack.title}. Drill this track or fix them in the Mistake Lab to level up fast!`
-        : `${recTrack.subtitle}. Puyo Sensei picked this track because it is currently your highest leverage skill to improve.`;
+        ? `Hey! You've got ${openForRec} fun rematch${openForRec > 1 ? "es" : ""} waiting in ${meta.short}. Want to jump in and nail it this time?`
+        : `${recTrack.subtitle}! Ready for a quick bite-sized puzzle or a chill Free Play run?`;
   }
 
   dom.hubSkillGrid.innerHTML = "";
   for (const track of app.tracks) {
-    const metric = app.profile.skills[track.key] || { mastery: 20, drills_completed: 0, mistakes: 0 };
+    const meta = SKILL_META[track.key] || { short: track.title, icon: "⭐", color: "#45a2ff" };
+    const metric = app.profile.skills[track.key] || { mastery: 20, mistakes: 0 };
     const trackDrills = app.drills.filter((d) => d.skill_key === track.key);
     const doneCount = trackDrills.filter((d) => app.profile.completed_drills.includes(d.id)).length;
     const isRec = track.key === app.recommendedSkill;
+    const stars = "★".repeat(doneCount) + "☆".repeat(Math.max(0, trackDrills.length - doneCount));
 
     const card = document.createElement("div");
     card.className = `skill-card${isRec ? " recommended" : ""}`;
+    card.style.setProperty("--world-color", meta.color);
     card.innerHTML = `
-      ${isRec ? `<span class="rec-chip">RECOMMENDED NEXT</span>` : ""}
-      <div class="skill-card-head">
-        <h3>${track.title}</h3>
-        <span class="skill-pct">${Math.round(metric.mastery)}%</span>
+      <div class="skill-card-top">
+        <div class="world-icon" style="border-color:${meta.color}">${meta.icon}</div>
+        <div class="world-stars">${stars}</div>
       </div>
+      ${isRec ? `<span class="rec-chip">★ PLAY NEXT</span>` : ""}
+      <h3>${meta.short}</h3>
       <div class="muted">${track.subtitle}</div>
       <div class="progress-track">
-        <div class="progress-fill" style="width:${Math.round(metric.mastery)}%;background:${SKILL_META[track.key]?.color || "#4c8dff"}"></div>
+        <div class="progress-fill" style="width:${Math.round(metric.mastery)}%;background:${meta.color}"></div>
       </div>
       <div class="skill-meta-row">
-        <span>Drills: ${doneCount} / ${trackDrills.length}</span>
-        <span>Mistakes logged: ${metric.mistakes}</span>
+        <span>${doneCount} / ${trackDrills.length} cleared</span>
+        <span>${Math.round(metric.mastery)}% skill</span>
       </div>
     `;
     card.addEventListener("click", () => {
@@ -363,17 +403,23 @@ function renderHub() {
 
 function renderCurriculum() {
   if (!app.profile) return;
+  const cb = app.profile.keybinds?.colorblind_shapes || false;
+
   dom.currTrackList.innerHTML = "";
   for (const track of app.tracks) {
-    const metric = app.profile.skills[track.key] || { mastery: 20 };
+    const meta = SKILL_META[track.key] || { short: track.title, icon: "⭐" };
     const trackDrills = app.drills.filter((d) => d.skill_key === track.key);
     const done = trackDrills.filter((d) => app.profile.completed_drills.includes(d.id)).length;
+    const stars = "★".repeat(done) + "☆".repeat(Math.max(0, trackDrills.length - done));
 
     const btn = document.createElement("button");
     btn.className = `track-btn${track.key === app.selectedTrackKey ? " active" : ""}`;
     btn.innerHTML = `
-      <div class="tb-title">${track.title}</div>
-      <div class="tb-meta">${Math.round(metric.mastery)}% mastery · ${done}/${trackDrills.length} drills</div>
+      <span class="tb-icon">${meta.icon}</span>
+      <div>
+        <div class="tb-title">${meta.short}</div>
+        <div class="tb-meta">${stars} · ${done}/${trackDrills.length} cleared</div>
+      </div>
     `;
     btn.addEventListener("click", () => {
       app.selectedTrackKey = track.key;
@@ -385,12 +431,15 @@ function renderCurriculum() {
   const activeTrack = app.tracks.find((t) => t.key === app.selectedTrackKey) || app.tracks[0];
   if (!activeTrack) return;
 
-  const metric = app.profile.skills[activeTrack.key] || { mastery: 20 };
+  const meta = SKILL_META[activeTrack.key] || { short: activeTrack.title, icon: "⭐" };
+  const drills = app.drills.filter((d) => d.skill_key === activeTrack.key);
+  const doneCount = drills.filter((d) => app.profile.completed_drills.includes(d.id)).length;
+
   dom.currTrackEyebrow.textContent =
-    activeTrack.key === app.recommendedSkill ? "RECOMMENDED SKILL TRACK" : "SKILL TRACK";
-  dom.currTrackTitle.textContent = activeTrack.title;
+    activeTrack.key === app.recommendedSkill ? "★ RECOMMENDED WORLD" : "DOJO WORLD";
+  dom.currTrackTitle.textContent = `${meta.icon} ${activeTrack.title}`;
   dom.currTrackSub.textContent = activeTrack.subtitle;
-  dom.currTrackMastery.textContent = `${Math.round(metric.mastery)}%`;
+  dom.currTrackMastery.textContent = `${doneCount} / ${drills.length} ★`;
 
   dom.currConceptList.innerHTML = "";
   for (const pt of activeTrack.concept_points) {
@@ -399,22 +448,28 @@ function renderCurriculum() {
     dom.currConceptList.appendChild(li);
   }
 
-  const drills = app.drills.filter((d) => d.skill_key === activeTrack.key);
   dom.currDrillCards.innerHTML = "";
   for (const drill of drills) {
     const isDone = app.profile.completed_drills.includes(drill.id);
     const card = document.createElement("div");
     card.className = `drill-card${isDone ? " done" : ""}`;
     const diffStars = "★".repeat(drill.difficulty) + "☆".repeat(3 - drill.difficulty);
+
     card.innerHTML = `
       <div class="drill-badges">
         <span class="diff-badge">${diffStars} · ${drill.moves_required} move${drill.moves_required > 1 ? "s" : ""}</span>
-        ${isDone ? `<span class="done-badge">MASTERED</span>` : ""}
+        ${isDone ? `<span class="done-badge">★ CLEARED</span>` : ""}
       </div>
-      <h4>${drill.title}</h4>
-      <p>${drill.objective}</p>
-      <button class="btn btn-primary btn-sm">Start Drill</button>
+      <div class="drill-card-body">
+        <canvas class="mini-board-canvas" width="72" height="108"></canvas>
+        <div>
+          <h4>${drill.title}</h4>
+          <p>${drill.objective}</p>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm">▶ Play Challenge</button>
     `;
+    renderMiniBoard(card.querySelector("canvas"), drill.board_cells, cb);
     card.querySelector("button").addEventListener("click", () => startDrill(drill));
     dom.currDrillCards.appendChild(card);
   }
@@ -422,14 +477,16 @@ function renderCurriculum() {
 
 function renderMistakeLab() {
   if (!app.profile) return;
+  const cb = app.profile.keybinds?.colorblind_shapes || false;
   const list = app.profile.personal_mistakes || [];
   dom.mistakeLabGrid.innerHTML = "";
 
   if (list.length === 0) {
     dom.mistakeLabGrid.innerHTML = `
       <div class="empty-state">
-        <h3>No Personal Mistakes Captured Yet!</h3>
-        <p>Play a round of <strong>Live Practice</strong> or <strong>VS Sparring</strong>. Whenever the lookahead coach catches a real blunder (like burying your GTR trigger or ignoring Next 2), it automatically saves the board 2 moves earlier right here!</p>
+        <div style="margin-bottom:10px;">${renderMascotSvg("happy", 82)}</div>
+        <h3>Clean Slate So Far!</h3>
+        <p>Play some <strong>Free Play</strong> or <strong>VS Battle</strong>! Anytime a sneaky misdrop happens, I will save the board 2 moves earlier right here for a fun rematch!</p>
       </div>
     `;
     return;
@@ -438,17 +495,21 @@ function renderMistakeLab() {
   for (const pm of list) {
     const card = document.createElement("div");
     card.className = `mistake-card${pm.resolved ? " resolved" : ""}`;
-    const skillLabel = SKILL_META[pm.skill_key]?.short || pm.skill_key;
+    const meta = SKILL_META[pm.skill_key] || { short: pm.skill_key, icon: "💡" };
     card.innerHTML = `
       <div class="drill-badges">
         <span class="mistake-tag">${pm.tag_label}</span>
-        ${pm.resolved ? `<span class="done-badge">FIXED</span>` : `<span class="diff-badge">${skillLabel}</span>`}
+        ${pm.resolved ? `<span class="done-badge">★ FIXED!</span>` : `<span class="diff-badge">${meta.icon} ${meta.short}</span>`}
       </div>
-      <p>${pm.summary}</p>
-      <button class="btn btn-sm ${pm.resolved ? "btn-secondary" : "btn-primary"}">
-        ${pm.resolved ? "Replay Again" : "Replay & Fix This Blunder"}
+      <div class="drill-card-body">
+        <canvas class="mini-board-canvas" width="72" height="108"></canvas>
+        <p>${pm.summary}</p>
+      </div>
+      <button class="btn btn-sm ${pm.resolved ? "btn-secondary" : "btn-gold"}">
+        ${pm.resolved ? "↻ Replay Again" : "⚡ Rematch & Beat It!"}
       </button>
     `;
+    renderMiniBoard(card.querySelector("canvas"), pm.board_cells, cb);
     card.querySelector("button").addEventListener("click", () => startMistakeReplay(pm));
     dom.mistakeLabGrid.appendChild(card);
   }
@@ -503,12 +564,17 @@ async function persistKeybinds() {
 
 function hideBanner() {
   dom.boardStatusBanner.classList.add("hidden");
-  controller.active = app.currentView === "arena" && !app.animatingChain && !app.previewMode && !app.sparringPaused;
+  controller.active =
+    app.currentView === "arena" &&
+    !app.animatingChain &&
+    !app.previewMode &&
+    !app.sparringPaused;
 }
 
 function showBanner(type, title, desc, buttons) {
   controller.active = false;
   controller.clearInput();
+  dom.bannerMascot.innerHTML = renderMascotSvg(type === "pass" ? "cheer" : "sweat", 80);
   dom.bannerTitle.textContent = title;
   dom.bannerTitle.className = `banner-title ${type}`;
   dom.bannerDesc.textContent = desc;
@@ -543,10 +609,11 @@ function resetCommonArenaCounters() {
   app.sparringPaused = false;
   hideBanner();
 
-  dom.reviewGradePill.textContent = "READY";
+  setMascotMood("happy");
+  dom.reviewGradePill.textContent = "READY!";
   dom.reviewGradePill.className = "grade-pill neutral";
   dom.reviewTagsRow.innerHTML = "";
-  dom.reviewFeedback.textContent = "Drop your next pair to get live lookahead coaching.";
+  dom.reviewFeedback.textContent = "Drop your first pair whenever you're ready! Keep an eye on NEXT and THEN!";
   dom.reviewActions.classList.add("hidden");
   dom.coachHintBox.classList.add("hidden");
 }
@@ -557,7 +624,10 @@ async function refreshDiagnosis() {
       boardCells: app.board,
       elapsedSecs: app.elapsedSecs,
     });
-    if (app.arenaMode === "sparring" || (app.activeDrill && app.activeDrill.opponent_cells.some((c) => c !== 0))) {
+    if (
+      app.arenaMode === "sparring" ||
+      (app.activeDrill && app.activeDrill.opponent_cells.some((c) => c !== 0))
+    ) {
       app.opponentDiagnosis = await invoke("diagnose_board_state", {
         boardCells: app.opponentBoard,
         elapsedSecs: app.elapsedSecs,
@@ -574,28 +644,35 @@ async function refreshDiagnosis() {
 function updateArenaTelemetry() {
   const diag = app.diagnosis;
   const pot = diag?.best_trigger?.chains || 0;
-  dom.telePotential.textContent = `${pot} ch`;
+  dom.telePotential.textContent = pot > 0 ? `${pot} ch!` : "0 ch";
   if (diag?.best_trigger) {
     const pal = PALETTE[diag.best_trigger.color];
     dom.teleTrigger.textContent = `${pal?.name || "?"} C${diag.best_trigger.col + 1}`;
   } else {
-    dom.teleTrigger.textContent = "None";
+    dom.teleTrigger.textContent = "Open";
   }
   dom.teleGtr.textContent = `${diag?.gtr?.core_matches || 0} / 7`;
   dom.teleScore.textContent = String(app.score);
   dom.teleChigiri.textContent = String(app.totalChigiri);
-  const tp = app.elapsedSecs < 96 ? 70 : Math.max(4, Math.round(70 * Math.pow(0.75, Math.floor((app.elapsedSecs - 96) / 16) + 1)));
+  const tp =
+    app.elapsedSecs < 96
+      ? 70
+      : Math.max(4, Math.round(70 * Math.pow(0.75, Math.floor((app.elapsedSecs - 96) / 16) + 1)));
   dom.teleMargin.textContent = `${tp} pt`;
+
+  // Playful rim glow on board when a big chain is armed or when Col 3 is high!
+  const dl = diag?.danger_level || 0;
+  dom.playfieldFrame.classList.toggle("danger-glow", dl >= 2);
+  dom.playfieldFrame.classList.toggle("chain-armed", dl < 2 && pot >= 4);
 
   renderNuisanceTray(dom.playerNuisanceTray, app.incomingGarbage);
   renderNuisanceTray(dom.oppNuisanceTray, app.opponentIncoming);
 
   if (diag) {
-    const dl = diag.danger_level;
-    dom.diagDangerPill.textContent = dl >= 2 ? "DANGER" : dl === 1 ? "CAUTION" : "SAFE";
+    dom.diagDangerPill.textContent = dl >= 2 ? "WATCH OUT!" : dl === 1 ? "CAREFUL" : "CHILL";
     dom.diagDangerPill.className = `danger-pill ${dl >= 2 ? "danger" : dl === 1 ? "caution" : "safe"}`;
     dom.diagTipsList.innerHTML = "";
-    for (const tip of diag.live_tips || []) {
+    for (const tip of (diag.live_tips || []).slice(0, 3)) {
       const div = document.createElement("div");
       div.className = "diag-item";
       div.textContent = tip;
@@ -607,7 +684,7 @@ function updateArenaTelemetry() {
     const oppPot = app.opponentDiagnosis.best_trigger?.chains || 0;
     const oppNuis = app.opponentDiagnosis.best_trigger?.nuisance || 0;
     dom.oppIntentText.textContent = app.opponentIntent;
-    dom.oppThreatText.textContent = `Threat: ${oppPot} ch (${oppNuis} nuisance)`;
+    dom.oppThreatText.textContent = `Ready: ${oppPot} ch (${oppNuis} garbage)`;
   }
 
   const cb = app.profile?.keybinds?.colorblind_shapes || false;
@@ -636,11 +713,11 @@ async function startPractice() {
   app.queue = generatePptQueue(96);
   controller.spawn(app.queue[0]);
 
-  dom.arenaModeBadge.textContent = "LIVE COACH PRACTICE";
-  dom.coachCardEyebrow.textContent = "LIVE LOOKAHEAD COACH";
-  dom.coachTitle.textContent = "Free Practice with Real Time Analysis";
+  dom.arenaModeBadge.textContent = "✨ FREE PLAY DOJO";
+  dom.coachCardEyebrow.textContent = "CHILL SANDBOX";
+  dom.coachTitle.textContent = "Stack, Chain & Have Fun!";
   dom.coachObjective.textContent =
-    "Build GTR, transitions, and tails using Next 1 & Next 2. Every move is graded 3 pairs deep, and mistakes are automatically captured into your Mistake Lab!";
+    "Build GTR, corner turns, and tails at your own pace. Hit Tab anytime to watch your chain pop in slow motion!";
   dom.coachWhyBox.classList.add("hidden");
 
   configureArenaLayout({
@@ -669,17 +746,21 @@ async function startDrill(drill) {
   controller.spawn(app.queue[0]);
 
   const hasOpp = drill.opponent_cells.some((c) => c !== 0) || drill.incoming_garbage > 0;
-  app.opponentIntent = drill.incoming_garbage > 0
-    ? `Sending ${drill.incoming_garbage} nuisance (${(drill.incoming_garbage / 6).toFixed(1)} rows)!`
-    : "Opponent board reference";
+  app.opponentIntent =
+    drill.incoming_garbage > 0
+      ? `Incoming ${drill.incoming_garbage} garbage (${(drill.incoming_garbage / 6).toFixed(1)} rows)!`
+      : "Rival's board";
 
-  dom.arenaModeBadge.textContent = `DRILL · ${SKILL_META[drill.skill_key]?.short?.toUpperCase() || "TRAINING"}`;
-  dom.oppTitleBadge.textContent = "OPPONENT BOARD";
-  dom.coachCardEyebrow.textContent = `INTERACTIVE DRILL (${drill.moves_required} MOVE${drill.moves_required > 1 ? "S" : ""})`;
+  const meta = SKILL_META[drill.skill_key] || { short: "Lesson", icon: "★" };
+  dom.arenaModeBadge.textContent = `${meta.icon} ${meta.short.toUpperCase()}`;
+  dom.oppTitleBadge.textContent = "RIVAL BOARD";
+  dom.coachCardEyebrow.textContent = `PUZZLE MISSION (${drill.moves_required} MOVE${drill.moves_required > 1 ? "S" : ""})`;
   dom.coachTitle.textContent = drill.title;
   dom.coachObjective.textContent = drill.objective;
-  dom.coachWhyBox.textContent = `Why it matters: ${drill.why_it_matters}`;
+  dom.coachWhyBox.textContent = `💡 Pro Secret: ${drill.why_it_matters}`;
   dom.coachWhyBox.classList.remove("hidden");
+  dom.reviewFeedback.textContent = `Let's solve "${drill.title}"! Take your time and peek at Show Hint anytime!`;
+  setMascotMood("thinking");
 
   configureArenaLayout({
     showOpponent: hasOpp,
@@ -706,12 +787,14 @@ async function startMistakeReplay(pm) {
   app.queue = [...pm.queue.map((p) => ({ axis: p.axis, child: p.child })), ...generatePptQueue(12)];
   controller.spawn(app.queue[0]);
 
-  dom.arenaModeBadge.textContent = "MISTAKE LAB REPLAY";
-  dom.coachCardEyebrow.textContent = `FIX YOUR BLUNDER · ${pm.tag_label.toUpperCase()}`;
-  dom.coachTitle.textContent = `Beat Your Old Line (${SKILL_META[pm.skill_key]?.short || pm.skill_key})`;
-  dom.coachObjective.textContent = `Rewound to the exact position before your blunder. Play a clean Good or Brilliant move here to mark this mistake resolved!`;
-  dom.coachWhyBox.textContent = `Original note: ${pm.summary}`;
+  dom.arenaModeBadge.textContent = "💡 REMATCH LAB";
+  dom.coachCardEyebrow.textContent = `TIME REWIND · ${pm.tag_label.toUpperCase()}`;
+  dom.coachTitle.textContent = "Beat Your Old Move!";
+  dom.coachObjective.textContent =
+    "We jumped back 2 moves before that earlier oopsie! Land a clean Good or Brilliant placement here to clear this rematch!";
+  dom.coachWhyBox.textContent = `What happened last time: ${pm.summary}`;
   dom.coachWhyBox.classList.remove("hidden");
+  setMascotMood("thinking");
 
   configureArenaLayout({
     showOpponent: false,
@@ -739,17 +822,18 @@ async function startSparring() {
   app.incomingGarbage = 0;
   app.opponentIncoming = 0;
   app.aiTurnTimerMs = 0;
-  app.opponentIntent = "Opening cleanly...";
+  app.opponentIntent = "Stacking up...";
   controller.spawn(app.queue[0]);
 
-  dom.arenaModeBadge.textContent = "VS AI SPARRING";
-  dom.oppTitleBadge.textContent = `AI · ${app.aiStyle.replace("_", " ").toUpperCase()}`;
-  dom.coachCardEyebrow.textContent = "LIVE VS TACTICS COACH";
-  dom.coachTitle.textContent = "Real Match Counter vs Accept Training";
+  dom.arenaModeBadge.textContent = "⚔ VS BATTLE";
+  dom.oppTitleBadge.textContent = `RIVAL · ${app.aiStyle.replace("_", " ").toUpperCase()}`;
+  dom.coachCardEyebrow.textContent = "LIVE MATCH BUDDY";
+  dom.coachTitle.textContent = "Battle & Learn Midgame Timing!";
   dom.coachObjective.textContent =
-    "Play live against the sparring AI! Hit 'Analyze Counter' anytime garbage appears to freeze both boards and compare Accept, Stall, Extend, and Fire Main!";
+    "Play live against your rival! Whenever garbage appears, smash 'Counter or Eat?' to freeze time and test all 4 choices!";
   dom.coachWhyBox.classList.add("hidden");
-  dom.btnPauseMatch.textContent = "Pause";
+  dom.btnPauseMatch.textContent = "⏸ Pause";
+  setMascotMood("sparkle");
 
   configureArenaLayout({
     showOpponent: true,
@@ -797,6 +881,7 @@ async function rewindMoves(steps = 1) {
   app.movesPlayed = snap.movesPlayed;
   app.incomingGarbage = snap.incomingGarbage;
   app.hintGhost = null;
+  setMascotMood("happy");
   controller.spawn(app.queue[0]);
   await refreshDiagnosis();
 }
@@ -805,6 +890,15 @@ function showCallout(text) {
   dom.playerChainCallout.textContent = text;
   dom.playerChainCallout.classList.add("show");
   setTimeout(() => dom.playerChainCallout.classList.remove("show"), 950);
+}
+
+function spawnParticlesForCleared(cells) {
+  const S = dom.playerCanvas.width / COLS;
+  for (const [x, y, color] of cells) {
+    const cx = x * S + S * 0.5;
+    const cy = (12 - y) * S + S * 0.5;
+    app.particles.spawnBurst(cx, cy, color, 9);
+  }
 }
 
 async function animateChainSteps(steps) {
@@ -818,15 +912,21 @@ async function animateChainSteps(steps) {
     for (const [x, y] of st.cleared_garbage) fset.add(`${x},${y}`);
     app.flashSet = fset;
     sound.chainPop(st.step);
-    showCallout(`${st.step} CHAIN!`);
-    await sleep(230);
+    if (st.step >= 3) setMascotMood("cheer");
+    showCallout(st.step >= 4 ? `✨ ${st.step} CHAIN!! ✨` : `${st.step} CHAIN!`);
+    await sleep(220);
+    spawnParticlesForCleared(st.cleared_cells);
     app.flashSet = null;
     app.board = [...st.board_after];
-    await sleep(140);
+    app.lastBounceMs = performance.now();
+    await sleep(145);
   }
 
   app.animatingChain = false;
-  controller.active = app.currentView === "arena" && dom.boardStatusBanner.classList.contains("hidden") && !app.sparringPaused;
+  controller.active =
+    app.currentView === "arena" &&
+    dom.boardStatusBanner.classList.contains("hidden") &&
+    !app.sparringPaused;
 }
 
 function sleep(ms) {
@@ -844,6 +944,7 @@ async function handlePieceLocked(placement) {
 
   pushSnapshot();
   app.hintGhost = null;
+  app.lastBounceMs = performance.now();
   app.animatingChain = true;
   controller.active = false;
 
@@ -864,7 +965,6 @@ async function handlePieceLocked(placement) {
     return;
   }
 
-  // Animate chain pop steps smoothly!
   if (stepRes.chain.steps.length > 0) {
     await animateChainSteps(stepRes.chain.steps);
   }
@@ -878,21 +978,24 @@ async function handlePieceLocked(placement) {
   app.totalNuisanceFired += stepRes.chain.nuisance;
   app.totalGarbageCleared += stepRes.chain.total_cleared_garbage;
   app.movesPlayed += 1;
-  app.allClearPending = stepRes.chain.all_clear ? true : (stepRes.chain.chains > 0 ? false : app.allClearPending);
+  app.allClearPending = stepRes.chain.all_clear
+    ? true
+    : stepRes.chain.chains > 0
+      ? false
+      : app.allClearPending;
 
   if (stepRes.chain.all_clear) {
-    showCallout("ALL CLEAR! +2100");
+    showCallout("🌟 ALL CLEAR! +2100");
+    setMascotMood("cheer");
   } else if (stepRes.chain.chains >= 2) {
     showCallout(`${stepRes.chain.chains} CHAIN · +${stepRes.chain.nuisance}`);
   }
 
-  // Advance queue
   app.queue.shift();
   if ((app.arenaMode === "practice" || app.arenaMode === "sparring") && app.queue.length < 10) {
     app.queue.push(...generatePptQueue(32));
   }
 
-  // Handle garbage offset / drop in VS Sparring
   let toppedOut = stepRes.topped_out;
   if (app.arenaMode === "sparring") {
     if (stepRes.chain.nuisance > 0) {
@@ -904,7 +1007,6 @@ async function handlePieceLocked(placement) {
         app.opponentIncoming += surplus;
       }
     } else if (app.incomingGarbage > 0 && !toppedOut) {
-      // Opponent garbage lands on non-firing turn!
       try {
         const [afterG, dropped, gTopped] = await invoke("drop_nuisance_on_board", {
           boardCells: app.board,
@@ -914,6 +1016,7 @@ async function handlePieceLocked(placement) {
         app.board = afterG;
         app.incomingGarbage = Math.max(0, app.incomingGarbage - dropped);
         toppedOut = toppedOut || gTopped;
+        app.lastBounceMs = performance.now();
         sound.garbageDrop();
       } catch (e) {
         console.warn("Garbage drop failed:", e);
@@ -921,9 +1024,7 @@ async function handlePieceLocked(placement) {
     }
   }
 
-  // Run Live Lookahead Coach Review (Practice, Mistake Lab, and VS Sparring)
   if (app.arenaMode === "practice" || app.arenaMode === "mistake" || app.arenaMode === "sparring") {
-    // Grab snapshot from 2 moves earlier if available so Mistake Lab gives genuine planning context!
     const captureSnap = app.history.length >= 2 ? app.history[app.history.length - 2] : null;
     try {
       const reviewResp = await invoke("review_move_and_update_profile", {
@@ -936,7 +1037,9 @@ async function handlePieceLocked(placement) {
         elapsedSecs: app.elapsedSecs,
         chainsFired: stepRes.chain.chains,
         captureBoard: captureSnap ? captureSnap.board : boardBefore,
-        captureQueue: captureSnap ? captureSnap.queue : [pair, ...(next1 ? [next1] : []), ...(next2 ? [next2] : [])],
+        captureQueue: captureSnap
+          ? captureSnap.queue
+          : [pair, ...(next1 ? [next1] : []), ...(next2 ? [next2] : [])],
         incomingGarbage: incomingBefore,
         nowMs: Date.now(),
       });
@@ -946,7 +1049,6 @@ async function handlePieceLocked(placement) {
       renderReviewCard(reviewResp.review);
       updateTopbarAndStats();
 
-      // If in Mistake Lab and player played Good or Brilliant, mark mistake FIXED!
       if (
         app.arenaMode === "mistake" &&
         app.activeMistake &&
@@ -961,11 +1063,18 @@ async function handlePieceLocked(placement) {
         sound.passDrill();
         showBanner(
           "pass",
-          "Blunder Fixed!",
-          `Clean ${reviewResp.review.grade.toUpperCase()} placement! Your Mistake Lab entry is resolved and your mastery jumped +8%.`,
+          "Rematch Crushed!! ✨",
+          `That ${reviewResp.review.grade.toUpperCase()} drop completely beat your old line!`,
           [
-            { label: "Back to Mistake Lab", cls: "btn-primary", onClick: () => { renderMistakeLab(); showView("mistakes"); } },
-            { label: "Continue Playing", cls: "btn-secondary", onClick: () => hideBanner() },
+            {
+              label: "Back to Rematch Lab",
+              cls: "btn-primary",
+              onClick: () => {
+                renderMistakeLab();
+                showView("mistakes");
+              },
+            },
+            { label: "Keep Stacking!", cls: "btn-mint", onClick: () => hideBanner() },
           ]
         );
       }
@@ -974,7 +1083,6 @@ async function handlePieceLocked(placement) {
     }
   }
 
-  // Check Drill Progress if in Curated Drill mode
   if (app.arenaMode === "drill" && app.activeDrill) {
     try {
       const [chk, newProf, newRec] = await invoke("check_drill", {
@@ -992,27 +1100,37 @@ async function handlePieceLocked(placement) {
       app.recommendedSkill = newRec;
       updateTopbarAndStats();
 
-      dom.reviewGradePill.textContent = chk.passed ? "CLEARED" : chk.failed ? "RETRY" : "IN PROGRESS";
+      dom.reviewGradePill.textContent = chk.passed ? "★ CLEAR!" : chk.failed ? "OOPS!" : "NICE!";
       dom.reviewGradePill.className = `grade-pill ${chk.passed ? "good" : chk.failed ? "blunder" : "brilliant"}`;
       dom.reviewTagsRow.innerHTML = "";
       dom.reviewFeedback.textContent = chk.detail ? `${chk.message} ${chk.detail}` : chk.message;
+      setMascotMood(chk.passed ? "cheer" : chk.failed ? "sweat" : "sparkle");
 
       if (chk.passed) {
         sound.passDrill();
         const nextDrill = findNextDrill(app.activeDrill.id);
         const btns = [
-          ...(nextDrill ? [{ label: `Next: ${nextDrill.title}`, cls: "btn-primary", onClick: () => startDrill(nextDrill) }] : []),
-          { label: "Replay Drill", cls: "btn-secondary", onClick: () => startDrill(app.activeDrill) },
-          { label: "Curriculum", cls: "btn-ghost", onClick: () => { renderCurriculum(); showView("curriculum"); } },
+          ...(nextDrill
+            ? [{ label: `▶ Next: ${nextDrill.title}`, cls: "btn-mint", onClick: () => startDrill(nextDrill) }]
+            : []),
+          { label: "↻ Replay", cls: "btn-secondary", onClick: () => startDrill(app.activeDrill) },
+          {
+            label: "Lessons",
+            cls: "btn-ghost",
+            onClick: () => {
+              renderCurriculum();
+              showView("curriculum");
+            },
+          },
         ];
-        showBanner("pass", chk.message, chk.detail, btns);
+        showBanner("pass", `★ ${chk.message}`, chk.detail, btns);
       } else if (chk.failed) {
         sound.blunder();
         showBanner("fail", chk.message, chk.detail, [
-          { label: "Try Again", cls: "btn-primary", onClick: () => startDrill(app.activeDrill) },
+          { label: "↻ Try Again!", cls: "btn-primary", onClick: () => startDrill(app.activeDrill) },
           {
-            label: "Show Ideal Hint",
-            cls: "btn-warn",
+            label: "💡 Show Hint",
+            cls: "btn-gold",
             onClick: () => {
               startDrill(app.activeDrill).then(() => showDrillHint());
             },
@@ -1024,13 +1142,14 @@ async function handlePieceLocked(placement) {
     }
   } else if (toppedOut) {
     sound.blunder();
+    setMascotMood("sweat");
     showBanner(
       "fail",
-      app.arenaMode === "sparring" ? "You Topped Out!" : "Board Topped Out",
-      "Column 3 Row 12 filled up! Remember you can rewind 2 moves to inspect what happened or restart cleanly.",
+      app.arenaMode === "sparring" ? "Rival Took That Round!" : "Whoops, Topped Out!",
+      "Column 3 hit the X! Jump back 2 moves to try a different escape or start fresh!",
       [
-        { label: "Rewind 2 Moves", cls: "btn-accent", onClick: () => rewindMoves(2) },
-        { label: "Restart", cls: "btn-primary", onClick: () => restartCurrentArena() },
+        { label: "↩ Rewind 2 Moves", cls: "btn-gold", onClick: () => rewindMoves(2) },
+        { label: "↻ Fresh Board", cls: "btn-primary", onClick: () => restartCurrentArena() },
       ]
     );
   }
@@ -1044,9 +1163,20 @@ async function handlePieceLocked(placement) {
 }
 
 function renderReviewCard(review) {
-  const gradeLabel = review.grade.toUpperCase();
-  dom.reviewGradePill.textContent = gradeLabel;
+  const friendlyGrade = {
+    brilliant: "✨ BRILLIANT!",
+    good: "★ NICE DROP!",
+    inaccuracy: "HMM...",
+    mistake: "OOPSIE!",
+    blunder: "WHOA!",
+  };
+  dom.reviewGradePill.textContent = friendlyGrade[review.grade] || review.grade.toUpperCase();
   dom.reviewGradePill.className = `grade-pill ${review.grade}`;
+
+  if (review.grade === "brilliant") setMascotMood("cheer");
+  else if (review.grade === "good") setMascotMood("sparkle");
+  else if (review.grade === "inaccuracy") setMascotMood("thinking");
+  else setMascotMood("sweat");
 
   dom.reviewTagsRow.innerHTML = "";
   for (const tag of review.mistake_tags || []) {
@@ -1057,7 +1187,8 @@ function renderReviewCard(review) {
   }
 
   dom.reviewFeedback.textContent = review.feedback;
-  const showActions = review.grade === "inaccuracy" || review.grade === "mistake" || review.grade === "blunder";
+  const showActions =
+    review.grade === "inaccuracy" || review.grade === "mistake" || review.grade === "blunder";
   dom.reviewActions.classList.toggle("hidden", !showActions);
 
   if (review.grade === "mistake" || review.grade === "blunder") {
@@ -1074,8 +1205,9 @@ function findNextDrill(currentId) {
 }
 
 async function showDrillHint() {
+  setMascotMood("sparkle");
   if (app.arenaMode === "drill" && app.activeDrill) {
-    dom.coachHintBox.textContent = `Hint: ${app.activeDrill.hint}`;
+    dom.coachHintBox.textContent = `💡 Coach Hint: ${app.activeDrill.hint}`;
     dom.coachHintBox.classList.remove("hidden");
     const ideal = app.activeDrill.ideal_moves[app.movesPlayed];
     if (ideal) {
@@ -1096,7 +1228,7 @@ async function showDrillHint() {
     });
     if (recs && recs.length > 0) {
       app.hintGhost = recs[0].placement;
-      dom.coachHintBox.textContent = `Lookahead Hint: ${recs[0].reason}`;
+      dom.coachHintBox.textContent = `💡 Try This: ${recs[0].reason}`;
       dom.coachHintBox.classList.remove("hidden");
     }
   } catch (e) {
@@ -1108,12 +1240,13 @@ async function previewLiveChain() {
   if (app.animatingChain || app.previewMode) return;
   const bt = app.diagnosis?.best_trigger;
   if (!bt) {
-    showCallout("No live trigger yet!");
+    showCallout("No fire spot yet!");
     return;
   }
   app.previewMode = true;
   controller.active = false;
   const savedBoard = [...app.board];
+  setMascotMood("sparkle");
 
   try {
     const res = await invoke("preview_chain_trigger", {
@@ -1127,15 +1260,17 @@ async function previewLiveChain() {
       for (const [x, y] of st.cleared_cells) fset.add(`${x},${y}`);
       app.flashSet = fset;
       sound.chainPop(st.step);
-      showCallout(`PREVIEW: ${st.step} CHAIN!`);
-      await sleep(320);
+      showCallout(`✨ TEST: ${st.step} CHAIN!`);
+      await sleep(310);
+      spawnParticlesForCleared(st.cleared_cells);
       app.flashSet = null;
       app.board = [...st.board_after];
-      await sleep(180);
+      app.lastBounceMs = performance.now();
+      await sleep(170);
     }
     if (res.chains > 0) {
-      showCallout(`${res.chains} CH · ${res.nuisance} NUISANCE`);
-      await sleep(450);
+      showCallout(`${res.chains} CH · +${res.nuisance} GARBAGE!`);
+      await sleep(460);
     }
   } catch (e) {
     console.warn("Preview failed:", e);
@@ -1144,7 +1279,10 @@ async function previewLiveChain() {
   app.board = savedBoard;
   app.flashSet = null;
   app.previewMode = false;
-  controller.active = app.currentView === "arena" && dom.boardStatusBanner.classList.contains("hidden") && !app.sparringPaused;
+  controller.active =
+    app.currentView === "arena" &&
+    dom.boardStatusBanner.classList.contains("hidden") &&
+    !app.sparringPaused;
 }
 
 async function openTacticsAnalyzer() {
@@ -1155,7 +1293,7 @@ async function openTacticsAnalyzer() {
   app.sparringPaused = true;
   controller.active = false;
   dom.tacticsModal.classList.remove("hidden");
-  dom.tacticsHeadline.textContent = "Simulating Counter vs Accept Branches...";
+  dom.tacticsHeadline.textContent = "Freezing Time... Checking Your 4 Choices!";
 
   try {
     const analysis = await invoke("analyze_tactical_decision", {
@@ -1171,9 +1309,9 @@ async function openTacticsAnalyzer() {
     dom.tacticsHeadline.textContent = analysis.headline;
     dom.tacticsExplanation.textContent = analysis.explanation;
     dom.tacticsSummaryBar.innerHTML = `
-      <span class="tactics-chip">Incoming: <strong>${analysis.incoming_garbage}</strong> (${analysis.incoming_rows.toFixed(1)} rows)</span>
-      <span class="tactics-chip">Your Ready Chain: <strong>${analysis.player_main_chains} ch</strong> (${analysis.player_main_nuisance} nuis)</span>
-      <span class="tactics-chip">Opponent Threat: <strong>${analysis.opponent_remaining_chains} ch</strong></span>
+      <span class="tactics-chip">☁ Incoming: <strong>${analysis.incoming_garbage}</strong> (${analysis.incoming_rows.toFixed(1)} rows)</span>
+      <span class="tactics-chip">🔥 Your Chain: <strong>${analysis.player_main_chains} ch</strong> (${analysis.player_main_nuisance} garbage)</span>
+      <span class="tactics-chip">⚔ Rival Ready: <strong>${analysis.opponent_remaining_chains} ch</strong></span>
     `;
 
     dom.tacticsBranches.innerHTML = "";
@@ -1184,26 +1322,29 @@ async function openTacticsAnalyzer() {
       div.innerHTML = `
         <div class="branch-head">
           <span>${br.label}</span>
-          <span>${isBest ? "RECOMMENDED" : br.available ? (br.survives ? "VIABLE" : "LETHAL") : "N/A"}</span>
+          <span>${isBest ? "★ BEST MOVE" : br.available ? (br.survives ? "SAFE" : "KO!") : "N/A"}</span>
         </div>
         <div class="branch-nums">
           <span>Sent: <strong>${br.net_garbage_sent}</strong></span>
-          <span>Taken: <strong>${br.net_garbage_received}</strong></span>
-          <span>Leftover Main: <strong>${br.remaining_main_chains} ch</strong></span>
+          <span>Eat: <strong>${br.net_garbage_received}</strong></span>
+          <span>Chain Left: <strong>${br.remaining_main_chains} ch</strong></span>
         </div>
         <div class="branch-summary">${br.summary}</div>
       `;
       dom.tacticsBranches.appendChild(div);
     }
   } catch (e) {
-    dom.tacticsHeadline.textContent = "Unable to simulate tactics";
+    dom.tacticsHeadline.textContent = "Couldn't check tactics";
     dom.tacticsExplanation.textContent = String(e);
   }
 
   dom.tacticsCloseBtn.onclick = () => {
     dom.tacticsModal.classList.add("hidden");
     app.sparringPaused = prevPaused;
-    controller.active = app.currentView === "arena" && !app.sparringPaused && dom.boardStatusBanner.classList.contains("hidden");
+    controller.active =
+      app.currentView === "arena" &&
+      !app.sparringPaused &&
+      dom.boardStatusBanner.classList.contains("hidden");
   };
 
   dom.tacticsApplyGhostBtn.onclick = () => {
@@ -1215,13 +1356,17 @@ async function openTacticsAnalyzer() {
     }
     dom.tacticsModal.classList.add("hidden");
     app.sparringPaused = false;
-    dom.btnPauseMatch.textContent = "Pause";
+    dom.btnPauseMatch.textContent = "⏸ Pause";
     controller.active = app.currentView === "arena" && dom.boardStatusBanner.classList.contains("hidden");
   };
 }
 
 async function stepOpponentAi() {
-  if (app.arenaMode !== "sparring" || app.sparringPaused || !dom.boardStatusBanner.classList.contains("hidden")) {
+  if (
+    app.arenaMode !== "sparring" ||
+    app.sparringPaused ||
+    !dom.boardStatusBanner.classList.contains("hidden")
+  ) {
     return;
   }
   const pair = app.opponentQueue[0];
@@ -1278,11 +1423,18 @@ async function stepOpponentAi() {
       sound.passDrill();
       showBanner(
         "pass",
-        "You Beat the Sparring AI!",
-        `Clean win against ${app.aiStyle.replace("_", " ")}! Ready for a harder AI personality or another set?`,
+        "Victory!! ✨",
+        `Awesome win against ${app.aiStyle.replace("_", " ")}! Want a rematch or a tougher rival?`,
         [
-          { label: "Play Again", cls: "btn-primary", onClick: () => startSparring() },
-          { label: "Coach Hub", cls: "btn-secondary", onClick: () => { renderHub(); showView("hub"); } },
+          { label: "⚔ Play Again!", cls: "btn-mint", onClick: () => startSparring() },
+          {
+            label: "Home Dojo",
+            cls: "btn-secondary",
+            onClick: () => {
+              renderHub();
+              showView("hub");
+            },
+          },
         ]
       );
     }
@@ -1317,7 +1469,6 @@ function mainLoop(nowMs) {
       dom.boardStatusBanner.classList.contains("hidden");
 
     if (isPlaying) {
-      // Gentle gravity in drills so players can actually think ahead! Faster in VS Sparring.
       const grav = app.arenaMode === "sparring" ? 1.55 : app.arenaMode === "drill" ? 0.25 : 0.95;
       controller.update(dt, grav);
 
@@ -1352,6 +1503,9 @@ function mainLoop(nowMs) {
       showKeyBadges: kb?.show_key_badges ?? true,
       colorblind: kb?.colorblind_shapes ?? false,
       nowMs,
+      dtMs: dt,
+      lastBounceMs: app.lastBounceMs,
+      particles: app.particles,
       isOpponent: false,
     });
 
@@ -1364,6 +1518,7 @@ function mainLoop(nowMs) {
         showKeyBadges: false,
         colorblind: kb?.colorblind_shapes ?? false,
         nowMs,
+        dtMs: dt,
         isOpponent: true,
       });
     }
@@ -1373,7 +1528,6 @@ function mainLoop(nowMs) {
 }
 
 function wireEvents() {
-  // Navigation Tabs
   for (const tab of dom.navTabs) {
     tab.addEventListener("click", () => {
       const target = tab.dataset.view;
@@ -1397,7 +1551,6 @@ function wireEvents() {
     });
   }
 
-  // Hub Quick Buttons
   document.getElementById("hub-start-rec-btn").addEventListener("click", () => {
     const recDrills = app.drills.filter((d) => d.skill_key === app.recommendedSkill);
     const nextUnfinished =
@@ -1408,14 +1561,12 @@ function wireEvents() {
   document.getElementById("hub-start-sparring-btn").addEventListener("click", () => startSparring());
   document.getElementById("mistakes-go-practice").addEventListener("click", () => startPractice());
 
-  // Quick Hard Drop toggle in top bar
   dom.quickHardDropBtn.addEventListener("click", () => {
     if (!app.profile) return;
     app.profile.keybinds.hard_drop_enabled = !app.profile.keybinds.hard_drop_enabled;
     persistKeybinds();
   });
 
-  // Arena Controls
   dom.btnHint.addEventListener("click", () => showDrillHint());
   dom.btnPreviewChain.addEventListener("click", () => previewLiveChain());
   dom.btnUndo.addEventListener("click", () => rewindMoves(1));
@@ -1437,16 +1588,15 @@ function wireEvents() {
 
   dom.aiStyleSelect.addEventListener("change", (e) => {
     app.aiStyle = e.target.value;
-    dom.oppTitleBadge.textContent = `AI · ${app.aiStyle.replace("_", " ").toUpperCase()}`;
+    dom.oppTitleBadge.textContent = `RIVAL · ${app.aiStyle.replace("_", " ").toUpperCase()}`;
   });
 
   dom.btnPauseMatch.addEventListener("click", () => {
     app.sparringPaused = !app.sparringPaused;
-    dom.btnPauseMatch.textContent = app.sparringPaused ? "Resume" : "Pause";
+    dom.btnPauseMatch.textContent = app.sparringPaused ? "▶ Resume" : "⏸ Pause";
     controller.active = !app.sparringPaused && dom.boardStatusBanner.classList.contains("hidden");
   });
 
-  // Overlay Quick Checkboxes
   dom.chkGtrOverlay.addEventListener("change", (e) => {
     app.profile.keybinds.show_gtr_overlay = e.target.checked;
     persistKeybinds();
@@ -1461,7 +1611,6 @@ function wireEvents() {
     updateArenaTelemetry();
   });
 
-  // Settings Controls & Presets
   document.getElementById("preset-arrows-btn").addEventListener("click", () => {
     Object.assign(app.profile.keybinds, KEY_PRESETS.arrows);
     app.listeningKeyField = null;
@@ -1504,9 +1653,7 @@ function wireEvents() {
     renderMistakeLab();
   });
 
-  // Global Keyboard Events
   window.addEventListener("keydown", (e) => {
-    // Keybind capture mode in Settings
     if (app.listeningKeyField && app.currentView === "settings") {
       e.preventDefault();
       if (e.code !== "Escape") {
@@ -1561,6 +1708,7 @@ async function init() {
   } catch (err) {
     console.error("Bootstrap error:", err);
   }
+  setMascotMood("happy");
   updateTopbarAndStats();
   renderHub();
   renderCurriculum();
