@@ -16,7 +16,7 @@ function parseBoard(rowsTopDown) {
 
 export const STAGE_LESSONS = {
   live_plan_ahead: {
-    title: "Stage 1: Reading Random RNG",
+    title: "Stage 1: Planning Ahead",
     slides: [
       {
         heading: "Stop Looking at Just 1 Piece!",
@@ -65,11 +65,11 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Now Build It Yourself (No Ghost!)",
-        caption: "Real random 4-color RNG — you make every call!",
+        heading: "Now Build It Yourself!",
+        caption: "You make every call — zero shadowing!",
         bullets: [
           "Goal: Reach a 3+ Chain Ready board in 5+ drops with at most 2 split drops.",
-          "Auto Ghost is OFF so your brain learns to read NEXT & THEN naturally.",
+          "Ghost shadowing stays OFF so your eyes learn to read NEXT & THEN naturally.",
           "Stuck? Tap 💡 Hint for a one-turn peek anytime!",
         ],
         frames: [
@@ -204,16 +204,16 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Pro Considerations for Messy Random RNG!",
-        caption: "How to build GTR cleanly on EVERY random opening!",
+        heading: "Pro Considerations for Awkward Pieces!",
+        caption: "How to build GTR cleanly on EVERY opening!",
         bullets: [
-          "Any 2 colors work: your first 2 colors on Cols 1-2 dynamically pick your Sock & Foot.",
+          "Any 2 colors work: your first 2 colors on Cols 1-2 pick your Sock & Foot.",
           "Toss off-colors neatly to Cols 4-6 (pair them cleanly for a tail — don't make chaotic junk!).",
           "Never bury Col 1's ankle with a stray color, and never tower Col 3 (the Death Column!) above the walls.",
         ],
         frames: [
           {
-            label: "Bad RNG (Green/Yellow)? Pair them cleanly on Cols 4-6!",
+            label: "Off-colors (Green/Yellow)? Pair them cleanly on Cols 4-6!",
             cells: parseBoard(["......", "......", "R.....", "RR..YG", "BBG.YG"]),
             zoneHighlight: "right",
             duration: 1800,
@@ -296,8 +296,8 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Build a Corner Turn With Random RNG!",
-        caption: "Your GTR colors shuffle randomly every run!",
+        heading: "Turn the Corner Yourself!",
+        caption: "Your GTR colors vary every run so you learn the shape, not fixed colors!",
         bullets: [
           "Toss off-colors (especially your Hook & Trigger colors!) to Cols 4-6.",
           "Lay a matching fresh 3rd color across Cols 1-2 Row 4.",
@@ -365,10 +365,10 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Hunt Your Key With Random RNG!",
-        caption: "Stay patient through off-colors & dodge Early Pops!",
+        heading: "Hunt Your Key Patiently!",
+        caption: "Toss off-colors cleanly & dodge Early Pops!",
         bullets: [
-          "Toss unrelated RNG colors neatly to Cols 4-6 while waiting for your Key color.",
+          "Toss unrelated colors neatly to Cols 4-6 while waiting for your Key color.",
           "Don't accidentally fire Yellow early before the Key is placed!",
           "Drop the Key Puyo onto Col 1 Row 5 to unlock 4+ chains -> Stage Clear!",
         ],
@@ -456,7 +456,7 @@ export const STAGE_LESSONS = {
         caption: "Put Blue on top of Green + trap 4th Green on top of Blue!",
         bullets: [
           "Every extension is the EXACT same move: New Color below + 1 Old Trigger above!",
-          "In Stage 5, convert your Row 4 trigger into a 5+ Chain using real random RNG!",
+          "In Stage 5, convert your Row 4 trigger into a 5+ Chain yourself!",
           "Toss off-colors cleanly to Cols 5-6 so your 2nd floor stays open!",
         ],
         frames: [
@@ -585,9 +585,9 @@ export const STAGE_LESSONS = {
       },
       {
         heading: "Build & Fire Your Own Side Stall!",
-        caption: "Random GTR colors + Random RNG!",
+        caption: "Turn right-side colors into fast midgame ammo!",
         bullets: [
-          "Stack your random colors on Cols 5 & 6 to craft a real 2-chain.",
+          "Stack extra colors on Cols 5 & 6 to craft a clean 2-chain.",
           "Fire that 2+ chain while keeping your left 3+ chain GTR alive!",
           "Watch the color sitting on Col 4 so your stall doesn't chain into GTR!",
         ],
@@ -644,7 +644,7 @@ export const STAGE_LESSONS = {
         heading: "Enter Live Battle (Use ⚡ Counter? Anytime!)",
         caption: "Score 3 Smart Calls or KO your Rival to clear Stage 8!",
         bullets: [
-          "Play live with real random RNG against the Harasser CPU.",
+          "Play live against the Harasser CPU.",
           "Whenever garbage appears, hit ⚡ Counter? to freeze time & inspect all 4 branches!",
           "Make 3 smart Eat / Counter / Stall calls (or KO the Rival) to win!",
         ],

@@ -670,10 +670,10 @@ function resetArenaState() {
   app.stageAlreadyCelebrated = false;
   hideBanner();
 
-  dom.reviewGradePill.textContent = "LIVE RNG";
+  dom.reviewGradePill.textContent = "READY";
   dom.reviewGradePill.className = "grade-pill neutral";
   dom.reviewTagsRow.innerHTML = "";
-  dom.reviewFeedback.textContent = "Every piece is real random RNG. Watch the coach banner above as each piece spawns!";
+  dom.reviewFeedback.textContent = "Drop your next pair to get live coaching feedback.";
   dom.reviewActions.classList.add("hidden");
 }
 
@@ -711,7 +711,7 @@ async function startLiveStage(stageInfo) {
   controller.spawn(app.queue[0]);
 
   dom.arenaModeBadge.textContent = `STAGE ${stageInfo.number} · ${stageInfo.title.toUpperCase()}`;
-  dom.coachCardEyebrow.textContent = `STAGE ${stageInfo.number} MISSION (RANDOM RNG)`;
+  dom.coachCardEyebrow.textContent = `STAGE ${stageInfo.number} SETUP`;
   dom.coachObjective.textContent = stageInfo.goal_text;
   dom.oppTitleBadge.textContent = "RIVAL";
   dom.btnPauseMatch.textContent = "⏸ Pause";
@@ -747,7 +747,7 @@ async function startFreePlay() {
   dom.arenaModeBadge.textContent = "✨ ENDLESS FREE PLAY";
   dom.coachCardEyebrow.textContent = "LIVE COACH FOCUS";
   dom.coachObjective.textContent =
-    "Stack endlessly with real random RNG! I tell you live when to toss bad colors to the right, when your GTR pieces arrive, and when Key Puyos pop up!";
+    "Practice GTR, transitions, keys, and tails at your own pace.";
 
   configureCabinets({
     showRival: false,
@@ -786,7 +786,7 @@ async function startVsBattle() {
   dom.oppTitleBadge.textContent = `RIVAL · ${app.aiStyle.replace("_", " ").toUpperCase()}`;
   dom.coachCardEyebrow.textContent = "LIVE BATTLE FOCUS";
   dom.coachObjective.textContent =
-    "Battle live with real RNG! Whenever garbage appears, watch the Coach callout or hit 'Counter?' to freeze time and compare all 4 options!";
+    "Battle the CPU and tap Counter? anytime garbage appears to compare all 4 responses.";
   dom.btnPauseMatch.textContent = "⏸ Pause";
 
   configureCabinets({
@@ -934,7 +934,7 @@ async function applyLiveGuidanceUI(g) {
         ? [{ label: `▶ Stage ${nextStage.number}: ${nextStage.title}`, cls: "mp-green", onClick: () => startLiveStage(nextStage) }]
         : []),
       { label: "Keep Playing This Board", cls: "mp-blue", onClick: () => hideBanner() },
-      { label: "↻ Replay New RNG", cls: "mp-yellow", onClick: () => startLiveStage(app.activeStage) },
+      { label: "↻ Replay Stage", cls: "mp-yellow", onClick: () => startLiveStage(app.activeStage) },
     ]);
   }
 }
@@ -1224,10 +1224,10 @@ async function handlePieceLocked(placement) {
     showBanner(
       "fail",
       isRivalMode ? "Rival Took That Round!" : "Column 3 Topped Out!",
-      "No sweat! Rewind 2 moves to try a different escape, or spin up fresh random RNG!",
+      "No sweat! Rewind 2 moves to try a different escape, or restart cleanly.",
       [
         { label: "↩ Rewind 2 Moves", cls: "mp-yellow", onClick: () => rewindMoves(2) },
-        { label: "↻ Fresh Random RNG", cls: "mp-blue", onClick: () => restartCurrentArena() },
+        { label: "↻ Restart", cls: "mp-blue", onClick: () => restartCurrentArena() },
       ]
     );
   }
@@ -1462,7 +1462,7 @@ async function stepOpponentAi() {
         app.recommendedSkill = newRec;
         updateProfileDisplays();
       }
-      showBanner("pass", "RIVAL KO!! ✨", "Awesome win! Ready for another random-RNG match?", [
+      showBanner("pass", "RIVAL KO!! ✨", "Awesome win! Ready for another round?", [
         { label: "⚔ Play Again", cls: "mp-green", onClick: () => restartCurrentArena() },
         { label: "Stage Select", cls: "mp-white", onClick: () => { renderStageSelect(); showScreen("stages"); } },
       ]);
