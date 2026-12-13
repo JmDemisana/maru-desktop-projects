@@ -323,7 +323,7 @@ function renderKeyStrip() {
   if (!kb) return;
   const hd = kb.hard_drop_enabled
     ? `<span><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop</span>`
-    : `<span style="opacity:0.55;"><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop OFF</span>`;
+    : `<span style="opacity:0.72;"><kbd>${prettyKey(kb.hard_drop)}</kbd> Hard Drop OFF</span>`;
   dom.arenaKeyStrip.innerHTML = `
     <span><kbd>${prettyKey(kb.move_left)}</kbd>/<kbd>${prettyKey(kb.move_right)}</kbd> Move</span>
     <span><kbd>${prettyKey(kb.soft_drop)}</kbd> Drop</span>
@@ -394,7 +394,7 @@ function renderRematchModal() {
         <canvas class="mini-board-canvas" width="66" height="99"></canvas>
         <p>${pm.summary}</p>
       </div>
-      <button class="pod-btn ${pm.resolved ? "pb-slate" : "pb-gold"}">
+      <button class="mini-puyo-btn ${pm.resolved ? "mp-white" : "mp-yellow"}">
         ${pm.resolved ? "↻ Replay" : "⚡ Rematch Now!"}
       </button>
     `;
@@ -421,9 +421,9 @@ function renderControlsModal() {
   dom.setSound.checked = kb.sound_enabled;
 
   document.getElementById("preset-arrows-btn").className =
-    `pod-btn ${kb.preset === "arrows" ? "pb-sky" : "pb-slate"}`;
+    `mini-puyo-btn ${kb.preset === "arrows" ? "mp-blue" : "mp-white"}`;
   document.getElementById("preset-asd-btn").className =
-    `pod-btn ${kb.preset === "asd" ? "pb-sky" : "pb-slate"}`;
+    `mini-puyo-btn ${kb.preset === "asd" ? "mp-blue" : "mp-white"}`;
 
   dom.keybindList.innerHTML = "";
   for (const field of KEYBIND_FIELDS) {
@@ -470,7 +470,7 @@ function showBanner(type, title, desc, buttons) {
   dom.bannerActions.innerHTML = "";
   for (const b of buttons) {
     const el = document.createElement("button");
-    el.className = `pod-btn ${b.cls || "pb-sky"}`;
+    el.className = `mini-puyo-btn ${b.cls || "mp-blue"}`;
     el.textContent = b.label;
     el.addEventListener("click", b.onClick);
     dom.bannerActions.appendChild(el);
@@ -702,7 +702,7 @@ async function refreshDiagnosisAndGuidance() {
 async function applyLiveGuidanceUI(g) {
   if (!g) return;
   dom.liveActionBadge.textContent = g.action_badge;
-  dom.liveActionBadge.className = `action-banner tone-${g.badge_tone}`;
+  dom.liveActionBadge.className = `action-sticker tone-${g.badge_tone}`;
   dom.liveCoachLine.textContent = g.coach_line;
   setMascotMood(g.mood || "happy");
 
@@ -737,10 +737,10 @@ async function applyLiveGuidanceUI(g) {
     const nextStage = app.liveStages.find((s) => s.number === app.activeStage.number + 1);
     showBanner("pass", `★ STAGE ${app.activeStage.number} CLEAR!`, g.clear_message, [
       ...(nextStage
-        ? [{ label: `▶ Stage ${nextStage.number}: ${nextStage.title}`, cls: "pb-mint", onClick: () => startLiveStage(nextStage) }]
+        ? [{ label: `▶ Stage ${nextStage.number}: ${nextStage.title}`, cls: "mp-green", onClick: () => startLiveStage(nextStage) }]
         : []),
-      { label: "Keep Playing This Board", cls: "pb-sky", onClick: () => hideBanner() },
-      { label: "↻ Replay New RNG", cls: "pb-gold", onClick: () => startLiveStage(app.activeStage) },
+      { label: "Keep Playing This Board", cls: "mp-blue", onClick: () => hideBanner() },
+      { label: "↻ Replay New RNG", cls: "mp-yellow", onClick: () => startLiveStage(app.activeStage) },
     ]);
   }
 }
@@ -1015,8 +1015,8 @@ async function handlePieceLocked(placement) {
         "Rematch Crushed!! ✨",
         `Clean ${reviewResp.review.grade.toUpperCase()} move! You beat your old line!`,
         [
-          { label: "Keep Playing", cls: "pb-mint", onClick: () => hideBanner() },
-          { label: "Back to Title", cls: "pb-slate", onClick: () => showScreen("title") },
+          { label: "Keep Playing", cls: "mp-green", onClick: () => hideBanner() },
+          { label: "Back to Title", cls: "mp-white", onClick: () => showScreen("title") },
         ]
       );
     }
@@ -1032,8 +1032,8 @@ async function handlePieceLocked(placement) {
       isRivalMode ? "Rival Took That Round!" : "Column 3 Topped Out!",
       "No sweat! Rewind 2 moves to try a different escape, or spin up fresh random RNG!",
       [
-        { label: "↩ Rewind 2 Moves", cls: "pb-gold", onClick: () => rewindMoves(2) },
-        { label: "↻ Fresh Random RNG", cls: "pb-sky", onClick: () => restartCurrentArena() },
+        { label: "↩ Rewind 2 Moves", cls: "mp-yellow", onClick: () => rewindMoves(2) },
+        { label: "↻ Fresh Random RNG", cls: "mp-blue", onClick: () => restartCurrentArena() },
       ]
     );
   }
@@ -1269,8 +1269,8 @@ async function stepOpponentAi() {
         updateProfileDisplays();
       }
       showBanner("pass", "RIVAL KO!! ✨", "Awesome win! Ready for another random-RNG match?", [
-        { label: "⚔ Play Again", cls: "pb-mint", onClick: () => restartCurrentArena() },
-        { label: "Stage Select", cls: "pb-slate", onClick: () => { renderStageSelect(); showScreen("stages"); } },
+        { label: "⚔ Play Again", cls: "mp-green", onClick: () => restartCurrentArena() },
+        { label: "Stage Select", cls: "mp-white", onClick: () => { renderStageSelect(); showScreen("stages"); } },
       ]);
     } else if (garbageArrivedForPlayer) {
       // Immediately update live Counter vs Eat guidance the instant rival sends garbage!

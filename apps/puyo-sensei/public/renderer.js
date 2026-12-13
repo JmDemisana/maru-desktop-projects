@@ -11,11 +11,11 @@ export const YELLOW = 4;
 export const GARBAGE = 5;
 
 export const PALETTE = {
-  [RED]: { fill: "#ff4d6d", deep: "#cc2244", rim: "#961430", hi: "#ffb3c1", glow: "rgba(255,77,109,0.5)", name: "Red" },
-  [GREEN]: { fill: "#2cd488", deep: "#189e60", rim: "#0f7344", hi: "#a8f7d1", glow: "rgba(44,212,136,0.5)", name: "Green" },
-  [BLUE]: { fill: "#3da5ff", deep: "#1d74db", rim: "#14519c", hi: "#b3dcff", glow: "rgba(61,165,255,0.5)", name: "Blue" },
-  [YELLOW]: { fill: "#ffd23f", deep: "#d99d14", rim: "#9e6d06", hi: "#fff1ad", glow: "rgba(255,210,63,0.55)", name: "Yellow" },
-  [GARBAGE]: { fill: "#c6d2eb", deep: "#8d9ec2", rim: "#637294", hi: "#ffffff", glow: "rgba(210,224,255,0.4)", name: "Garbage" },
+  [RED]: { fill: "#ff3d5a", shade: "#d41e3c", rim: "#7a0c20", hi: "#ffb8c4", name: "Red" },
+  [GREEN]: { fill: "#20cc68", shade: "#0f9949", rim: "#085729", hi: "#a8f7c6", name: "Green" },
+  [BLUE]: { fill: "#2a96ff", shade: "#146bd1", rim: "#0d3d85", hi: "#b3dcff", name: "Blue" },
+  [YELLOW]: { fill: "#ffd624", shade: "#e09f00", rim: "#825500", hi: "#fff4b3", name: "Yellow" },
+  [GARBAGE]: { fill: "#dceaff", shade: "#a8c0e6", rim: "#3f5885", hi: "#ffffff", name: "Garbage" },
 };
 
 export function boardGet(cells, x, y) {
@@ -31,11 +31,10 @@ export function colHeight(cells, x) {
 }
 
 /**
- * Cute expressive Puyo Coach mascot SVG (Carbuncle-inspired golden star-jelly buddy!)
- * moods: "happy" | "sparkle" | "thinking" | "sweat" | "cheer"
+ * Authentic cel-shaded Carbuncle-inspired golden Puyo Coach mascot SVG (crisp 2D anime ink!)
  */
 export function renderMascotSvg(mood = "happy", size = 96) {
-  const blush = `<ellipse cx="33" cy="64" rx="6" ry="3.5" fill="#ff7d9b" opacity="0.72"/><ellipse cx="67" cy="64" rx="6" ry="3.5" fill="#ff7d9b" opacity="0.72"/>`;
+  const blush = `<ellipse cx="32" cy="64" rx="6.5" ry="3.6" fill="#ff7392" opacity="0.82"/><ellipse cx="68" cy="64" rx="6.5" ry="3.6" fill="#ff7392" opacity="0.82"/>`;
 
   let eyes = "";
   let mouth = "";
@@ -43,59 +42,56 @@ export function renderMascotSvg(mood = "happy", size = 96) {
 
   if (mood === "sparkle" || mood === "cheer") {
     eyes = `
-      <path d="M31 53 L36 47 L41 53 L36 59 Z" fill="#1d1b38"/>
-      <circle cx="35" cy="51" r="2" fill="#fff"/>
-      <path d="M59 53 L64 47 L69 53 L64 59 Z" fill="#1d1b38"/>
-      <circle cx="63" cy="51" r="2" fill="#fff"/>
+      <ellipse cx="36" cy="53" rx="6" ry="7.2" fill="#172e6b"/>
+      <circle cx="34" cy="49.5" r="2.7" fill="#fff"/>
+      <circle cx="38.5" cy="55.5" r="1.4" fill="#fff"/>
+      <ellipse cx="64" cy="53" rx="6" ry="7.2" fill="#172e6b"/>
+      <circle cx="62" cy="49.5" r="2.7" fill="#fff"/>
+      <circle cx="66.5" cy="55.5" r="1.4" fill="#fff"/>
     `;
-    mouth = `<path d="M43 62 Q50 72 57 62 Z" fill="#ff5778" stroke="#1d1b38" stroke-width="2" stroke-linejoin="round"/>`;
+    mouth = `<path d="M42 61 Q50 73 58 61 Z" fill="#ff4763" stroke="#172e6b" stroke-width="2.4" stroke-linejoin="round"/>`;
     extra = `
-      <path d="M16 24 L19 16 L22 24 L30 27 L22 30 L19 38 L16 30 L8 27 Z" fill="#fff1a8"/>
-      <path d="M82 18 L84 12 L86 18 L92 20 L86 22 L84 28 L82 22 L76 20 Z" fill="#7ef7be"/>
+      <path d="M14 23 L17 14 L20 23 L29 26 L20 29 L17 38 L14 29 L5 26 Z" fill="#ff3d5a" stroke="#172e6b" stroke-width="1.6"/>
+      <path d="M84 18 L86 11 L88 18 L95 20 L88 22 L86 29 L84 22 L77 20 Z" fill="#2a96ff" stroke="#172e6b" stroke-width="1.6"/>
     `;
   } else if (mood === "sweat") {
     eyes = `
-      <path d="M31 50 L41 55 M41 50 L31 55" stroke="#1d1b38" stroke-width="3" stroke-linecap="round"/>
-      <path d="M59 50 L69 55 M69 50 L59 55" stroke="#1d1b38" stroke-width="3" stroke-linecap="round"/>
+      <path d="M30 50 L41 56 M41 50 L30 56" stroke="#172e6b" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M59 50 L70 56 M70 50 L59 56" stroke="#172e6b" stroke-width="3.4" stroke-linecap="round"/>
     `;
-    mouth = `<path d="M44 65 Q50 60 56 65" fill="none" stroke="#1d1b38" stroke-width="2.6" stroke-linecap="round"/>`;
-    extra = `<path d="M77 36 Q83 45 77 50 Q71 45 77 36 Z" fill="#73c5ff" stroke="#1d74db" stroke-width="1.5"/>`;
+    mouth = `<path d="M43 66 Q50 60 57 66" fill="none" stroke="#172e6b" stroke-width="3" stroke-linecap="round"/>`;
+    extra = `<path d="M80 33 Q87 44 80 50 Q73 44 80 33 Z" fill="#52c4ff" stroke="#172e6b" stroke-width="2.2"/>`;
   } else if (mood === "thinking") {
     eyes = `
-      <circle cx="36" cy="52" r="5" fill="#1d1b38"/><circle cx="38" cy="50" r="2" fill="#fff"/>
-      <circle cx="64" cy="52" r="5" fill="#1d1b38"/><circle cx="66" cy="50" r="2" fill="#fff"/>
+      <ellipse cx="36" cy="52" rx="5.4" ry="6.2" fill="#172e6b"/><circle cx="38" cy="49.5" r="2.2" fill="#fff"/>
+      <ellipse cx="64" cy="52" rx="5.4" ry="6.2" fill="#172e6b"/><circle cx="66" cy="49.5" r="2.2" fill="#fff"/>
     `;
-    mouth = `<ellipse cx="52" cy="64" rx="4" ry="3.2" fill="#ff5778"/>`;
-    extra = `<text x="77" y="34" font-size="18" font-weight="900" fill="#fff1a8">?</text>`;
+    mouth = `<ellipse cx="52" cy="64" rx="4.2" ry="3.4" fill="#ff4763" stroke="#172e6b" stroke-width="2"/>`;
+    extra = `<text x="77" y="34" font-size="22" font-weight="900" fill="#ff7e29" stroke="#172e6b" stroke-width="1.2">?</text>`;
   } else {
-    // happy default
     eyes = `
-      <ellipse cx="36" cy="53" rx="5.2" ry="6" fill="#1d1b38"/><circle cx="34.5" cy="50.5" r="2.2" fill="#fff"/>
-      <ellipse cx="64" cy="53" rx="5.2" ry="6" fill="#1d1b38"/><circle cx="62.5" cy="50.5" r="2.2" fill="#fff"/>
+      <ellipse cx="36" cy="53" rx="5.5" ry="6.6" fill="#172e6b"/><circle cx="34.2" cy="50" r="2.4" fill="#fff"/>
+      <ellipse cx="64" cy="53" rx="5.5" ry="6.6" fill="#172e6b"/><circle cx="62.2" cy="50" r="2.4" fill="#fff"/>
     `;
-    mouth = `<path d="M43 62 Q50 69 57 62" fill="none" stroke="#1d1b38" stroke-width="2.8" stroke-linecap="round"/>`;
-    extra = `<path d="M80 22 L82 16 L84 22 L90 24 L84 26 L82 32 L80 26 L74 24 Z" fill="#fff1a8"/>`;
+    mouth = `<path d="M43 62 Q50 70 57 62" fill="none" stroke="#172e6b" stroke-width="3" stroke-linecap="round"/>`;
+    extra = `<path d="M82 20 L84 13 L86 20 L93 22 L86 24 L84 31 L82 24 L75 22 Z" fill="#ffd624" stroke="#172e6b" stroke-width="1.6"/>`;
   }
 
   return `
     <svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
-      <defs>
-        <radialGradient id="pb-${mood}" cx="38%" cy="30%" r="68%">
-          <stop offset="0%" stop-color="#fff4ad"/>
-          <stop offset="55%" stop-color="#ffd23f"/>
-          <stop offset="100%" stop-color="#f09c1f"/>
-        </radialGradient>
-      </defs>
-      <!-- Cute floppy ears -->
-      <ellipse cx="26" cy="28" rx="9" ry="18" transform="rotate(-24 26 28)" fill="url(#pb-${mood})" stroke="#8f5a08" stroke-width="3"/>
-      <ellipse cx="74" cy="28" rx="9" ry="18" transform="rotate(24 74 28)" fill="url(#pb-${mood})" stroke="#8f5a08" stroke-width="3"/>
-      <!-- Plump jelly body -->
-      <path d="M18 62 C18 36 30 24 50 24 C70 24 82 36 82 62 C82 80 68 88 50 88 C32 88 18 80 18 62 Z"
-            fill="url(#pb-${mood})" stroke="#8f5a08" stroke-width="3.2"/>
+      <!-- Floppy cel-shaded ears -->
+      <ellipse cx="25" cy="28" rx="9.5" ry="19" transform="rotate(-26 25 28)" fill="#ffd624" stroke="#172e6b" stroke-width="3.6"/>
+      <ellipse cx="75" cy="28" rx="9.5" ry="19" transform="rotate(26 75 28)" fill="#ffd624" stroke="#172e6b" stroke-width="3.6"/>
+      <!-- Plump Puyo-style body -->
+      <path d="M16 64 C16 36 28 24 50 24 C72 24 84 36 84 64 C84 82 70 89 50 89 C30 89 16 82 16 64 Z"
+            fill="#ffd624" stroke="#172e6b" stroke-width="3.8"/>
+      <!-- Crisp cel shadow band along lower rim -->
+      <path d="M21 71 C26 83 38 86 50 86 C62 86 74 83 79 71 C74 78 62 81 50 81 C38 81 26 78 21 71 Z"
+            fill="#e8a700"/>
       <!-- Forehead ruby gem -->
-      <path d="M50 31 L55 37 L50 43 L45 37 Z" fill="#ff4d6d" stroke="#8c1630" stroke-width="1.6"/>
-      <!-- Specular jelly shine -->
-      <ellipse cx="35" cy="36" rx="9" ry="4.5" transform="rotate(-22 35 36)" fill="#ffffff" opacity="0.62"/>
+      <path d="M50 30 L56 37 L50 44 L44 37 Z" fill="#ff3d5a" stroke="#172e6b" stroke-width="2.2"/>
+      <!-- Flat anime shine -->
+      <ellipse cx="34" cy="36" rx="8.5" ry="4.2" transform="rotate(-22 34 36)" fill="#ffffff" opacity="0.85"/>
       ${blush}
       ${eyes}
       ${mouth}
@@ -109,21 +105,21 @@ export class ParticleSystem {
     this.items = [];
   }
 
-  spawnBurst(cx, cy, color, count = 8) {
+  spawnBurst(cx, cy, color, count = 9) {
     const pal = PALETTE[color] || PALETTE[YELLOW];
     for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-      const speed = 70 + Math.random() * 140;
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      const speed = 75 + Math.random() * 145;
       this.items.push({
         x: cx,
         y: cy,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 45,
-        size: 3.5 + Math.random() * 5,
+        vy: Math.sin(angle) * speed - 50,
+        size: 4 + Math.random() * 5.2,
         color: i % 2 === 0 ? pal.fill : pal.hi,
-        star: i % 3 === 0,
+        star: i % 2 === 0,
         life: 0,
-        maxLife: 380 + Math.random() * 240,
+        maxLife: 380 + Math.random() * 220,
       });
     }
   }
@@ -138,16 +134,20 @@ export class ParticleSystem {
       if (p.life >= p.maxLife) continue;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 340 * dt;
+      p.vy += 360 * dt;
       const alpha = 1 - p.life / p.maxLife;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = p.color;
+      ctx.strokeStyle = "#172e6b";
+      ctx.lineWidth = 1.4;
       if (p.star) {
-        drawFourPointStar(ctx, p.x, p.y, p.size * (0.7 + 0.4 * alpha));
+        drawFourPointStar(ctx, p.x, p.y, p.size * (0.75 + 0.35 * alpha));
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
       next.push(p);
     }
@@ -166,6 +166,19 @@ function drawFourPointStar(ctx, cx, cy, r) {
   ctx.fill();
 }
 
+/**
+ * Traces the iconic plump flat-bottomed Puyo Puyo pudding silhouette centered at (0,0)!
+ */
+function tracePuyoSilhouette(ctx, r) {
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.94);
+  ctx.bezierCurveTo(r * 0.62, -r * 0.94, r * 1.04, -r * 0.35, r * 1.0, r * 0.34);
+  ctx.bezierCurveTo(r * 0.96, r * 0.84, r * 0.56, r * 0.96, 0, r * 0.96);
+  ctx.bezierCurveTo(-r * 0.56, r * 0.96, -r * 0.96, r * 0.84, -r * 1.0, r * 0.34);
+  ctx.bezierCurveTo(-r * 1.04, -r * 0.35, -r * 0.62, -r * 0.94, 0, -r * 0.94);
+  ctx.closePath();
+}
+
 export function drawPuyoCell(ctx, cx, cy, size, color, opts = {}) {
   const pal = PALETTE[color];
   if (!pal) return;
@@ -181,139 +194,171 @@ export function drawPuyoCell(ctx, cx, cy, size, color, opts = {}) {
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // Jelly connector bridges to adjacent same-color neighbors
+  // Authentic cel-shaded gooey jelly bridges connecting same-color orthogonal neighbors!
   if (cells && color >= RED && color <= YELLOW && by !== undefined && by < VISIBLE_ROWS) {
-    ctx.fillStyle = pal.fill;
-    const bridge = r * 0.92;
+    const bw = r * 1.05;
+    const outlineW = Math.max(2, size * 0.08);
+
+    const drawBridge = (x1, y1, w, h) => {
+      ctx.fillStyle = pal.rim;
+      ctx.fillRect(x1 - outlineW * 0.35, y1 - outlineW * 0.35, w + outlineW * 0.7, h + outlineW * 0.7);
+      ctx.fillStyle = pal.fill;
+      ctx.fillRect(x1, y1, w, h);
+    };
+
     if (bx + 1 < COLS && boardGet(cells, bx + 1, by) === color) {
-      ctx.fillRect(cx, cy - bridge * 0.5, size * 0.54, bridge);
+      drawBridge(cx, cy - bw * 0.44, size * 0.55, bw * 0.88);
     }
     if (bx - 1 >= 0 && boardGet(cells, bx - 1, by) === color) {
-      ctx.fillRect(cx - size * 0.54, cy - bridge * 0.5, size * 0.54, bridge);
+      drawBridge(cx - size * 0.55, cy - bw * 0.44, size * 0.55, bw * 0.88);
     }
     if (by + 1 < VISIBLE_ROWS && boardGet(cells, bx, by + 1) === color) {
-      ctx.fillRect(cx - bridge * 0.5, cy - size * 0.54, bridge, size * 0.54);
+      drawBridge(cx - bw * 0.44, cy - size * 0.55, bw * 0.88, size * 0.55);
     }
     if (by - 1 >= 0 && boardGet(cells, bx, by - 1) === color) {
-      ctx.fillRect(cx - bridge * 0.5, cy, bridge, size * 0.54);
+      drawBridge(cx - bw * 0.44, cy, bw * 0.88, size * 0.55);
     }
   }
 
-  // Apply gentle landing squish around bottom edge of blob
-  ctx.translate(cx, cy + r * (1 - sy));
+  // Springy landing squish anchored near bottom edge
+  ctx.translate(cx, cy + r * 0.92 * (1 - sy));
   ctx.scale(sx, sy);
 
-  // Glossy shaded jelly gradient
-  const grad = ctx.createRadialGradient(-r * 0.28, -r * 0.34, r * 0.12, 0, 0, r * 1.05);
-  grad.addColorStop(0, pal.hi);
-  grad.addColorStop(0.35, pal.fill);
-  grad.addColorStop(1, pal.deep);
-
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
+  // Plump Puyo cel-shaded body
+  tracePuyoSilhouette(ctx, r);
+  ctx.fillStyle = color === GARBAGE ? "rgba(224, 240, 255, 0.86)" : pal.fill;
   ctx.fill();
-  ctx.lineWidth = Math.max(1.6, size * 0.065);
+
+  // Crisp flat anime crescent shadow along the bottom inside silhouette
+  ctx.save();
+  tracePuyoSilhouette(ctx, r * 0.95);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(0, r * 0.98, r * 1.12, Math.PI, 0, false);
+  ctx.fillStyle = pal.shade;
+  ctx.globalAlpha = alpha * (color === GARBAGE ? 0.55 : 0.75);
+  ctx.fill();
+  ctx.restore();
+
+  // Thick cel-shaded outer ink stroke
+  tracePuyoSilhouette(ctx, r);
+  ctx.lineWidth = Math.max(1.8, size * 0.075);
   ctx.strokeStyle = pal.rim;
   ctx.stroke();
 
-  // Candy top highlight
+  // Sharp anime glossy crescent highlight on upper-left dome
   ctx.beginPath();
-  ctx.ellipse(-r * 0.3, -r * 0.38, r * 0.27, r * 0.15, -0.45, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+  ctx.ellipse(-r * 0.34, -r * 0.44, r * 0.25, r * 0.13, -0.55, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-r * 0.56, -r * 0.2, r * 0.08, 0, Math.PI * 2);
   ctx.fill();
 
   if (color === GARBAGE) {
-    // Glassy Ojama jelly bubble
+    // Classic worried translucent Ojama Puyo expression!
+    ctx.strokeStyle = "#3f5885";
+    ctx.lineWidth = Math.max(1.5, size * 0.055);
+    ctx.lineCap = "round";
+    for (const dir of [-1, 1]) {
+      const ex = dir * r * 0.32;
+      ctx.beginPath();
+      ctx.arc(ex, 0, r * 0.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ex, r * 0.02, r * 0.07, 0, Math.PI * 2);
+      ctx.fillStyle = "#3f5885";
+      ctx.fill();
+    }
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
-    ctx.lineWidth = 2;
+    ctx.arc(0, r * 0.42, r * 0.14, Math.PI * 1.15, Math.PI * 1.85);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(r * 0.14, r * 0.14, r * 0.16, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
-    ctx.fill();
   } else if (opts.colorblind) {
     ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#141833";
-    ctx.lineWidth = 1.6;
-    const sr = r * 0.43;
+    ctx.strokeStyle = "#172e6b";
+    ctx.lineWidth = 1.8;
+    const sr = r * 0.42;
     ctx.beginPath();
     if (color === RED) {
-      ctx.arc(0, 1, sr * 0.82, 0, Math.PI * 2);
+      ctx.arc(0, r * 0.08, sr * 0.82, 0, Math.PI * 2);
     } else if (color === GREEN) {
-      ctx.rect(-sr * 0.72, -sr * 0.72, sr * 1.44, sr * 1.44);
+      ctx.rect(-sr * 0.72, -sr * 0.65, sr * 1.44, sr * 1.44);
     } else if (color === BLUE) {
-      ctx.moveTo(0, -sr);
-      ctx.lineTo(sr, 0);
-      ctx.lineTo(0, sr);
-      ctx.lineTo(-sr, 0);
+      ctx.moveTo(0, -sr * 0.92);
+      ctx.lineTo(sr, r * 0.06);
+      ctx.lineTo(0, sr * 1.02);
+      ctx.lineTo(-sr, r * 0.06);
       ctx.closePath();
     } else if (color === YELLOW) {
-      ctx.moveTo(0, -sr);
-      ctx.lineTo(sr * 0.95, sr * 0.82);
-      ctx.lineTo(-sr * 0.95, sr * 0.82);
+      ctx.moveTo(0, -sr * 0.92);
+      ctx.lineTo(sr * 0.96, sr * 0.82);
+      ctx.lineTo(-sr * 0.96, sr * 0.82);
       ctx.closePath();
     }
     ctx.fill();
     ctx.stroke();
   } else if (!opts.minimal) {
-    // Distinct charming Puyo faces with natural async blink!
-    const hash = ((bx ?? 1) * 73 + (by ?? 2) * 199 + color * 37) % 4200;
-    const blinkPhase = (nowMs + hash) % 4200;
-    const blinking = blinkPhase > 4070;
+    // Classic Puyo Puyo Tsu / PPT color-distinct anime eyes!
+    const hash = ((bx ?? 1) * 73 + (by ?? 2) * 199 + color * 37) % 4400;
+    const blinking = (nowMs + hash) % 4400 > 4270;
     const panicked = opts.panicked;
-
-    const er = r * 0.24;
-    const eyeY = -r * 0.03;
+    const eyeY = -r * 0.02;
 
     if (blinking && !panicked) {
-      ctx.strokeStyle = "#181d38";
-      ctx.lineWidth = Math.max(1.6, size * 0.055);
+      ctx.strokeStyle = "#172e6b";
+      ctx.lineWidth = Math.max(1.8, size * 0.06);
       ctx.lineCap = "round";
       for (const dir of [-1, 1]) {
-        const ex = dir * r * 0.3;
+        const ex = dir * r * 0.32;
         ctx.beginPath();
-        ctx.moveTo(ex - er * 0.75, eyeY);
-        ctx.quadraticCurveTo(ex, eyeY - er * 0.65, ex + er * 0.75, eyeY);
+        ctx.moveTo(ex - r * 0.18, eyeY);
+        ctx.quadraticCurveTo(ex, eyeY - r * 0.16, ex + r * 0.18, eyeY);
         ctx.stroke();
       }
     } else {
       for (const dir of [-1, 1]) {
-        const ex = dir * r * 0.3;
+        const ex = dir * r * 0.32;
+        const rx = color === GREEN ? r * 0.25 : r * 0.22;
+        const ry = panicked ? r * 0.3 : color === BLUE ? r * 0.27 : color === YELLOW ? r * 0.21 : r * 0.26;
+        const tilt = color === YELLOW ? dir * -0.22 : color === RED ? dir * 0.14 : 0;
+
+        ctx.save();
+        ctx.translate(ex, eyeY);
+        ctx.rotate(tilt);
+
+        // Crisp white eye sclera with dark ink rim
         ctx.beginPath();
-        ctx.ellipse(ex, eyeY, er, panicked ? er * 1.25 : er * 1.08, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, size * 0.04);
+        ctx.strokeStyle = pal.rim;
+        ctx.stroke();
+
+        // Pupil looking playfully toward center
+        const pr = panicked ? rx * 0.38 : rx * 0.56;
+        ctx.beginPath();
+        ctx.arc(-dir * rx * 0.14, ry * 0.08, pr, 0, Math.PI * 2);
+        ctx.fillStyle = "#132048";
+        ctx.fill();
+
+        // Anime sparkle catchlight
+        ctx.beginPath();
+        ctx.arc(-dir * rx * 0.22, -ry * 0.2, pr * 0.42, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
 
-        const pr = panicked ? er * 0.38 : er * 0.56;
-        ctx.beginPath();
-        ctx.arc(ex + dir * er * 0.1, eyeY + er * 0.08, pr, 0, Math.PI * 2);
-        ctx.fillStyle = "#171c36";
-        ctx.fill();
-
-        // Catchlight sparkle inside eye
-        ctx.beginPath();
-        ctx.arc(ex - er * 0.14, eyeY - er * 0.2, pr * 0.42, 0, Math.PI * 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
+        ctx.restore();
       }
     }
 
-    // Subtle color-unique expression touch
     if (panicked) {
       ctx.beginPath();
-      ctx.arc(0, r * 0.36, r * 0.13, 0, Math.PI * 2);
-      ctx.fillStyle = "#171c36";
+      ctx.ellipse(0, r * 0.42, r * 0.14, r * 0.18, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#172e6b";
       ctx.fill();
-    } else if (color === RED || color === YELLOW) {
-      ctx.strokeStyle = "#171c36";
-      ctx.lineWidth = Math.max(1.3, size * 0.042);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(0, r * 0.22, r * 0.16, 0.2, Math.PI - 0.2);
-      ctx.stroke();
     }
   }
 
@@ -329,117 +374,106 @@ export function renderBoard(canvas, state) {
 
   ctx.clearRect(0, 0, W, H);
 
-  // Cozy starlight arcade well gradient
-  const wellGrad = ctx.createLinearGradient(0, 0, 0, H);
-  wellGrad.addColorStop(0, "#171d42");
-  wellGrad.addColorStop(1, "#0f132e");
-  ctx.fillStyle = wellGrad;
-  ctx.fillRect(0, 0, W, H);
+  // Classic Puyo Puyo Champions tournament cobalt checkered board well (maximum color pop!)
+  for (let row = 0; row < DISPLAY_ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      if (row === 0) {
+        // 13th ghost row tinted light slate-sky band
+        ctx.fillStyle = (row + col) % 2 === 0 ? "#243a73" : "#2b4382";
+      } else {
+        ctx.fillStyle = (row + col) % 2 === 0 ? "#13224a" : "#182b5c";
+      }
+      ctx.fillRect(col * S, row * S, S, S);
+    }
+  }
 
-  // 13th ghost row tinted header band
-  ctx.fillStyle = "rgba(180, 124, 255, 0.14)";
-  ctx.fillRect(0, 0, W, S);
-
-  // Ghost row starry dashed divider
-  ctx.strokeStyle = "rgba(255, 224, 102, 0.36)";
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 5]);
+  // Crisp bright ceiling divider below 13th ghost row
+  ctx.strokeStyle = "#ffd624";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
   ctx.beginPath();
   ctx.moveTo(0, S);
   ctx.lineTo(W, S);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Soft alternating column stripes for easy visual column counting!
-  for (let x = 0; x < COLS; x++) {
-    if (x % 2 === 1) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
-      ctx.fillRect(x * S, S, S, H - S);
-    }
-  }
-
-  // Live "TOSS TO RIGHT ->" safe dump-zone glow on Columns 4-6 when RNG gives off-colors!
+  // Live "TOSS RIGHT ->" arcade lane highlight over Cols 4-6 when RNG deals off-colors!
   if (state.throwToSide && !state.isOpponent) {
-    const lanePulse = 0.08 + 0.06 * Math.sin(nowMs * 0.006);
+    const lanePulse = 0.13 + 0.07 * Math.sin(nowMs * 0.007);
     ctx.save();
-    ctx.fillStyle = `rgba(255, 210, 63, ${lanePulse})`;
+    ctx.fillStyle = `rgba(255, 214, 36, ${lanePulse})`;
     ctx.fillRect(3 * S, S, 3 * S, H - S);
-    ctx.strokeStyle = "rgba(255, 210, 63, 0.45)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "#ffd624";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([7, 4]);
     ctx.beginPath();
     ctx.moveTo(3 * S, S);
     ctx.lineTo(3 * S, H);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Floating ribbon label over Cols 4-6
-    ctx.fillStyle = "rgba(38, 26, 2, 0.82)";
+    // Bold comic sticker pill over Cols 4-6
+    ctx.fillStyle = "#ffd624";
+    ctx.strokeStyle = "#172e6b";
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(3 * S + 10, S + 8, 3 * S - 20, 24, 99);
+    ctx.roundRect(3 * S + 8, S + 8, 3 * S - 16, 26, 99);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255, 210, 63, 0.72)";
-    ctx.lineWidth = 1.4;
     ctx.stroke();
-    ctx.fillStyle = "#ffe68a";
+
+    ctx.fillStyle = "#172e6b";
     ctx.font = `900 ${Math.round(S * 0.25)}px "Segoe UI Rounded", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("TOSS RIGHT →", 4.5 * S, S + 20);
+    ctx.fillText("TOSS RIGHT →", 4.5 * S, S + 21);
     ctx.restore();
   }
 
-  // Soft grid dots
-  ctx.fillStyle = "rgba(174, 185, 230, 0.12)";
-  for (let x = 1; x < COLS; x++) {
-    for (let y = 2; y < DISPLAY_ROWS; y++) {
-      ctx.beginPath();
-      ctx.arc(x * S, y * S, 1.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Friendly column numbers along floor
-  ctx.fillStyle = "rgba(220, 227, 255, 0.42)";
-  ctx.font = `800 ${Math.round(S * 0.25)}px "Segoe UI Rounded", sans-serif`;
+  // Crisp column numbers at bottom (1..6)
+  ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.font = `900 ${Math.round(S * 0.25)}px "Segoe UI Rounded", sans-serif`;
   ctx.textAlign = "center";
   for (let x = 0; x < COLS; x++) {
     ctx.fillText(String(x + 1), x * S + S * 0.5, H - 3);
   }
 
-  // Glowing animated Death Square X at Column 3 Row 12
+  // Iconic bold red Puyo Puyo X at Column 3 Row 12!
   {
     const dx = 2 * S + S * 0.5;
     const dy = S + S * 0.5;
-    const pulseX = 0.72 + 0.28 * Math.sin(nowMs * 0.005);
-    const xr = S * 0.23;
+    const pulseX = 0.78 + 0.22 * Math.sin(nowMs * 0.006);
+    const xr = S * 0.25;
     ctx.save();
     ctx.globalAlpha = pulseX;
-    ctx.strokeStyle = "#ff5778";
-    ctx.lineWidth = Math.max(2.6, S * 0.09);
     ctx.lineCap = "round";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(5.5, S * 0.16);
     ctx.beginPath();
     ctx.moveTo(dx - xr, dy - xr);
     ctx.lineTo(dx + xr, dy + xr);
     ctx.moveTo(dx + xr, dy - xr);
     ctx.lineTo(dx - xr, dy + xr);
     ctx.stroke();
+
+    ctx.strokeStyle = "#ff3d5a";
+    ctx.lineWidth = Math.max(3, S * 0.09);
+    ctx.stroke();
     ctx.restore();
   }
 
-  // Soft glowing GTR blueprint bubbles (cute & welcoming instead of CAD boxes!)
+  // Soft GTR Blueprint Circles on Cols 1-3
   if (state.showGtrOverlay && !state.isOpponent) {
     const gtrSlots = [
-      { x: 0, y: 0, sym: "◆", color: "rgba(61, 165, 255, 0.52)" },
-      { x: 1, y: 0, sym: "◆", color: "rgba(61, 165, 255, 0.52)" },
-      { x: 1, y: 2, sym: "◆", color: "rgba(61, 165, 255, 0.52)" },
-      { x: 2, y: 1, sym: "◆", color: "rgba(61, 165, 255, 0.52)" },
-      { x: 0, y: 1, sym: "★", color: "rgba(255, 87, 120, 0.56)" },
-      { x: 1, y: 1, sym: "★", color: "rgba(255, 87, 120, 0.56)" },
-      { x: 0, y: 2, sym: "★", color: "rgba(255, 87, 120, 0.56)" },
-      { x: 0, y: 3, sym: "☁", color: "rgba(255, 210, 63, 0.45)" },
-      { x: 1, y: 3, sym: "☁", color: "rgba(255, 210, 63, 0.45)" },
-      { x: 0, y: 4, sym: "🔑", color: "rgba(255, 210, 63, 0.5)" },
+      { x: 0, y: 0, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
+      { x: 1, y: 0, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
+      { x: 1, y: 2, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
+      { x: 2, y: 1, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
+      { x: 0, y: 1, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
+      { x: 1, y: 1, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
+      { x: 0, y: 2, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
+      { x: 0, y: 3, sym: "☁", color: "rgba(255, 214, 36, 0.65)" },
+      { x: 1, y: 3, sym: "☁", color: "rgba(255, 214, 36, 0.65)" },
+      { x: 0, y: 4, sym: "🔑", color: "rgba(255, 214, 36, 0.72)" },
     ];
     ctx.save();
     for (const slot of gtrSlots) {
@@ -448,7 +482,7 @@ export function renderBoard(canvas, state) {
       const sy = (12 - slot.y) * S + S * 0.5;
       ctx.strokeStyle = slot.color;
       ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(sx, sy, S * 0.36, 0, Math.PI * 2);
       ctx.stroke();
@@ -462,12 +496,12 @@ export function renderBoard(canvas, state) {
     ctx.restore();
   }
 
-  // Placed board Puyos with squish bounce + panic wobble on tall stacks!
+  // Placed board Puyos with authentic squish bounce & tall-stack jiggle!
   const cells = state.cells;
   const flashSet = state.flashSet || null;
   const bounceAge = state.lastBounceMs ? nowMs - state.lastBounceMs : 9999;
   const bounceFactor =
-    bounceAge < 280 ? Math.sin((bounceAge / 280) * Math.PI * 2) * (1 - bounceAge / 280) * 0.14 : 0;
+    bounceAge < 290 ? Math.sin((bounceAge / 290) * Math.PI * 2) * (1 - bounceAge / 290) * 0.16 : 0;
 
   for (let x = 0; x < COLS; x++) {
     const ch = colHeight(cells, x);
@@ -475,21 +509,19 @@ export function renderBoard(canvas, state) {
     for (let y = 0; y <= GHOST_ROW; y++) {
       const c = boardGet(cells, x, y);
       if (c === EMPTY) continue;
-      const wobble = colPanicked ? Math.sin(nowMs * 0.025 + x * 2 + y) * 1.4 : 0;
+      const wobble = colPanicked ? Math.sin(nowMs * 0.028 + x * 2 + y) * 1.5 : 0;
       const cx = x * S + S * 0.5 + wobble;
       const cy = (12 - y) * S + S * 0.5;
       const isGhostRow = y === GHOST_ROW;
-      const sx = 1 + bounceFactor;
-      const sy = 1 - bounceFactor;
 
       drawPuyoCell(ctx, cx, cy, S, c, {
         cells,
         bx: x,
         by: y,
-        alpha: isGhostRow ? 0.68 : 1,
+        alpha: isGhostRow ? 0.7 : 1,
         colorblind: state.colorblind,
-        scaleX: sx,
-        scaleY: sy,
+        scaleX: 1 + bounceFactor,
+        scaleY: 1 - bounceFactor,
         nowMs,
         panicked: colPanicked && !state.isOpponent,
       });
@@ -498,15 +530,15 @@ export function renderBoard(canvas, state) {
         ctx.save();
         ctx.beginPath();
         ctx.arc(cx, cy, S * 0.48, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
         ctx.fill();
         ctx.restore();
       }
     }
   }
 
-  // Sparkling Fire Trigger & Key Puyo Badges!
-  const pulse = 0.72 + 0.28 * Math.sin(nowMs * 0.007);
+  // Sparkling Fire Trigger & Key Puyo Badges
+  const pulse = 0.78 + 0.22 * Math.sin(nowMs * 0.008);
   if (state.showKeyBadges && state.diagnosis && !state.isOpponent) {
     const diag = state.diagnosis;
 
@@ -517,18 +549,16 @@ export function renderBoard(canvas, state) {
       const pal = PALETTE[bt.color];
       ctx.save();
       ctx.globalAlpha = pulse;
-      ctx.strokeStyle = pal ? pal.hi : "#ffffff";
-      ctx.lineWidth = 2.5;
+      ctx.fillStyle = pal ? pal.fill : "#ff3d5a";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(tx, ty, S * 0.38, 0, Math.PI * 2);
+      ctx.roundRect(bt.col * S + 4, (12 - bt.row) * S + S * 0.25, S - 8, S * 0.5, 99);
+      ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(18, 22, 48, 0.88)";
-      ctx.beginPath();
-      ctx.roundRect(bt.col * S + 4, (12 - bt.row) * S + S * 0.28, S - 8, S * 0.44, 7);
-      ctx.fill();
-      ctx.fillStyle = pal ? pal.hi : "#fff";
-      ctx.font = `900 ${Math.round(S * 0.24)}px "Segoe UI Rounded", sans-serif`;
+      ctx.fillStyle = bt.color === YELLOW ? "#172e6b" : "#ffffff";
+      ctx.font = `900 ${Math.round(S * 0.25)}px "Segoe UI Rounded", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(`🔥${bt.chains}`, tx, ty);
@@ -538,47 +568,44 @@ export function renderBoard(canvas, state) {
     for (const kp of (diag.key_opportunities || []).slice(0, 2)) {
       const kx = kp.col * S + S * 0.5;
       const ky = (12 - kp.row) * S + S * 0.5;
-      const pal = PALETTE[kp.color];
       ctx.save();
       ctx.globalAlpha = pulse;
-      ctx.strokeStyle = "#ffd23f";
+      ctx.fillStyle = "#ffd624";
+      ctx.strokeStyle = "#172e6b";
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(kx, ky, S * 0.39, 0, Math.PI * 2);
+      ctx.roundRect(kp.col * S + 4, (12 - kp.row) * S + S * 0.25, S - 8, S * 0.5, 99);
+      ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(38, 26, 2, 0.9)";
-      ctx.beginPath();
-      ctx.roundRect(kp.col * S + 4, (12 - kp.row) * S + S * 0.28, S - 8, S * 0.44, 7);
-      ctx.fill();
-      ctx.fillStyle = pal ? pal.hi : "#ffe68a";
+      ctx.fillStyle = "#172e6b";
       ctx.font = `900 ${Math.round(S * 0.22)}px "Segoe UI Rounded", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("KEY", kx, ky);
+      ctx.fillText("KEY!", kx, ky);
       ctx.restore();
     }
   }
 
-  // Sparkling Coach Hint Ghost!
+  // Sparkling Coach Hint Ghost
   if (state.hintGhost && state.activePair && !state.isOpponent) {
     const { col, rot } = state.hintGhost;
     const landing = computeGhostLanding(cells, col, rot);
     if (landing) {
       const [ax, ay, cx, cy] = landing;
       ctx.save();
-      ctx.globalAlpha = 0.55 + 0.25 * pulse;
+      ctx.globalAlpha = 0.6 + 0.25 * pulse;
       drawPuyoCell(ctx, ax * S + S * 0.5, (12 - ay) * S + S * 0.5, S, state.activePair.axis, {
-        alpha: 0.6,
+        alpha: 0.62,
         colorblind: state.colorblind,
         nowMs,
       });
       drawPuyoCell(ctx, cx * S + S * 0.5, (12 - cy) * S + S * 0.5, S, state.activePair.child, {
-        alpha: 0.6,
+        alpha: 0.62,
         colorblind: state.colorblind,
         nowMs,
       });
-      ctx.strokeStyle = "#ffe066";
+      ctx.strokeStyle = "#ffd624";
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(ax * S + S * 0.5, (12 - ay) * S + S * 0.5, S * 0.46, 0, Math.PI * 2);
@@ -590,19 +617,19 @@ export function renderBoard(canvas, state) {
     }
   }
 
-  // Active Falling Pair + Soft Ghost Landing Preview
+  // Active Falling Pair + Ghost Landing Preview
   if (state.activePiece && !state.animatingChain && !state.previewMode) {
     const p = state.activePiece;
     const landing = computeGhostLanding(cells, p.x, p.rot);
     if (landing) {
       const [gax, gay, gcx, gcy] = landing;
       drawPuyoCell(ctx, gax * S + S * 0.5, (12 - gay) * S + S * 0.5, S, p.axis, {
-        alpha: 0.28,
+        alpha: 0.3,
         colorblind: state.colorblind,
         minimal: true,
       });
       drawPuyoCell(ctx, gcx * S + S * 0.5, (12 - gcy) * S + S * 0.5, S, p.child, {
-        alpha: 0.28,
+        alpha: 0.3,
         colorblind: state.colorblind,
         minimal: true,
       });
@@ -615,26 +642,23 @@ export function renderBoard(canvas, state) {
     const childPy = (12 - (p.y + offY)) * S + S * 0.5;
 
     drawPuyoCell(ctx, axisPx, axisPy, S, p.axis, { colorblind: state.colorblind, nowMs });
+    // Classic subtle white pivot ring around the axis puyo
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(axisPx, axisPy, S * 0.47, 0, Math.PI * 2);
+    ctx.arc(axisPx, axisPy, S * 0.48, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
     drawPuyoCell(ctx, childPx, childPy, S, p.child, { colorblind: state.colorblind, nowMs });
   }
 
-  // Sparkly Chain Pop Particles!
   if (state.particles) {
     state.particles.updateAndDraw(ctx, state.dtMs || 16);
   }
 }
 
-/**
- * Renders a cute crisp miniature board preview for Lesson cards and Rematch Lab cards!
- */
 export function renderMiniBoard(canvas, cells, colorblind = false) {
   const ctx = canvas.getContext("2d");
   const W = canvas.width;
@@ -645,22 +669,17 @@ export function renderMiniBoard(canvas, cells, colorblind = false) {
   const oy = H - S * rowsToShow;
 
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "#111633";
+  ctx.fillStyle = "#13224a";
   ctx.fillRect(0, 0, W, H);
 
-  for (let x = 0; x < COLS; x++) {
-    if (x % 2 === 1) {
-      ctx.fillStyle = "rgba(255,255,255,0.03)";
-      ctx.fillRect(ox + x * S, 0, S, H);
-    }
-  }
-
-  let hasAny = false;
   for (let y = 0; y < rowsToShow; y++) {
     for (let x = 0; x < COLS; x++) {
+      if ((x + y) % 2 === 1) {
+        ctx.fillStyle = "#182b5c";
+        ctx.fillRect(ox + x * S, oy + (rowsToShow - 1 - y) * S, S, S);
+      }
       const c = boardGet(cells, x, y);
       if (c === EMPTY) continue;
-      hasAny = true;
       drawPuyoCell(ctx, ox + x * S + S * 0.5, oy + (rowsToShow - 1 - y) * S + S * 0.5, S, c, {
         cells,
         bx: x,
@@ -669,15 +688,6 @@ export function renderMiniBoard(canvas, cells, colorblind = false) {
         colorblind,
       });
     }
-  }
-
-  if (!hasAny) {
-    ctx.fillStyle = "rgba(174, 185, 230, 0.45)";
-    ctx.font = `800 10px "Segoe UI Rounded", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("FRESH", W * 0.5, H * 0.45);
-    ctx.fillText("BOARD", W * 0.5, H * 0.6);
   }
 }
 
@@ -694,7 +704,7 @@ export function renderNextPair(canvas, pair, colorblind = false) {
 export function renderNuisanceTray(el, count) {
   el.innerHTML = "";
   if (!count || count <= 0) {
-    el.innerHTML = `<span style="font-size:11.5px;color:#aeb9e6;font-weight:700;">✨ Clear Sky</span>`;
+    el.innerHTML = `<span style="font-size:11px;color:#37508c;font-weight:900;">CLEAR!</span>`;
     return;
   }
   let rem = count;
@@ -720,7 +730,7 @@ export function renderNuisanceTray(el, count) {
   const num = document.createElement("span");
   num.style.marginLeft = "4px";
   num.style.fontWeight = "900";
-  num.style.color = "#ff9cb0";
+  num.style.color = "#b81a34";
   num.textContent = `${count}`;
   el.appendChild(num);
 }
@@ -762,13 +772,14 @@ export function computeGhostLanding(cells, col, rot) {
 }
 
 /**
- * Full-screen animated arcade starscape + glossy floating Puyos behind the entire game!
+ * Authentic Sunny Cel-Shaded SEGA Puyo Puyo Sky Backdrop:
+ * Cerulean sky, spinning pastel sunburst rays, drifting fluffy clouds & playful bouncing teardrop Puyos!
  */
 export class GameBackdropRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.stars = [];
+    this.clouds = [];
     this.floaters = [];
     this.resize();
     this.seedEntities();
@@ -782,23 +793,44 @@ export class GameBackdropRenderer {
   seedEntities() {
     const W = this.canvas.width || 1280;
     const H = this.canvas.height || 820;
-    this.stars = Array.from({ length: 58 }, () => ({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      r: 1.2 + Math.random() * 2.4,
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.002 + Math.random() * 0.004,
+    this.clouds = Array.from({ length: 7 }, (_, i) => ({
+      x: (W / 6) * i + Math.random() * 80,
+      y: 70 + (i % 4) * (H * 0.2),
+      scale: 0.75 + (i % 3) * 0.32,
+      speed: 10 + (i % 3) * 6,
     }));
-    this.floaters = Array.from({ length: 16 }, (_, i) => ({
+    this.floaters = Array.from({ length: 12 }, (_, i) => ({
       x: Math.random() * W,
       y: Math.random() * H,
-      size: 34 + (i % 4) * 14,
+      size: 38 + (i % 3) * 14,
       color: (i % 4) + 1,
-      vx: (Math.random() - 0.5) * 18,
-      vy: -14 - Math.random() * 20,
-      wobblePhase: Math.random() * Math.PI * 2,
-      alpha: 0.16 + (i % 3) * 0.06,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -16 - Math.random() * 18,
+      phase: Math.random() * Math.PI * 2,
     }));
+  }
+
+  drawCloud(ctx, x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    // Soft pale-blue underside cel shadow
+    ctx.fillStyle = "#c9edff";
+    ctx.beginPath();
+    ctx.arc(-36, 12, 26, 0, Math.PI * 2);
+    ctx.arc(0, 8, 34, 0, Math.PI * 2);
+    ctx.arc(38, 12, 25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp fluffy white top puffs
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(-36, 5, 25, 0, Math.PI * 2);
+    ctx.arc(-6, -4, 34, 0, Math.PI * 2);
+    ctx.arc(28, 2, 28, 0, Math.PI * 2);
+    ctx.arc(44, 9, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   render(nowMs, dtMs, isTitleScreen = false) {
@@ -807,42 +839,72 @@ export class GameBackdropRenderer {
     const H = this.canvas.height;
     const dt = dtMs / 1000;
 
-    // Deep starry twilight sky gradient
-    const g = ctx.createRadialGradient(W * 0.5, H * 0.22, 40, W * 0.5, H * 0.55, Math.max(W, H) * 0.82);
-    g.addColorStop(0, "#2d3478");
-    g.addColorStop(0.45, "#191e48");
-    g.addColorStop(1, "#0d1028");
-    ctx.fillStyle = g;
+    // 1. Bright sunny Puyo Puyo sky gradient!
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#2aa8ff");
+    sky.addColorStop(0.55, "#74d8ff");
+    sky.addColorStop(1, "#d9f7ff");
+    ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle arcade horizon floor perspective lines on Title/Stage screens
+    // 2. Gentle spinning pastel arcade sunburst rays!
     ctx.save();
-    ctx.strokeStyle = "rgba(110, 150, 255, 0.09)";
-    ctx.lineWidth = 1;
-    const step = 64;
-    const offset = (nowMs * 0.015) % step;
-    for (let y = offset; y < H; y += step) {
+    ctx.translate(W * 0.5, isTitleScreen ? H * 0.36 : H * 0.5);
+    ctx.rotate(nowMs * 0.00018);
+    const rayCount = 16;
+    const maxR = Math.hypot(W, H);
+    ctx.fillStyle = isTitleScreen ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.1)";
+    for (let i = 0; i < rayCount; i++) {
+      const a0 = (i * 2 * Math.PI) / rayCount;
+      const a1 = a0 + Math.PI / rayCount;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, maxR, a0, a1);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
 
-    // Twinkling stars
+    // 3. Soft diagonal pastel polka dots (classic SEGA Puyo wallpaper texture!)
     ctx.save();
-    for (const st of this.stars) {
-      const a = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(nowMs * st.speed + st.phase));
-      ctx.globalAlpha = a;
-      ctx.fillStyle = "#fff5cc";
-      drawFourPointStar(ctx, st.x, st.y, st.r * 2.1);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    const dotStep = 56;
+    for (let y = 20; y < H; y += dotStep) {
+      const shift = (Math.floor(y / dotStep) % 2) * (dotStep * 0.5);
+      for (let x = shift; x < W; x += dotStep) {
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
 
-    // Gently rising bubbly glossy Puyos!
-    const alphaScale = isTitleScreen ? 1.45 : 0.65;
+    // 4. Fluffy drifting cel-shaded clouds
+    for (const c of this.clouds) {
+      c.x += c.speed * dt;
+      if (c.x > W + 120) c.x = -120;
+      this.drawCloud(ctx, c.x, c.y, c.scale);
+    }
+
+    // 5. Rolling green pastel hills ribbon along bottom horizon!
+    ctx.save();
+    ctx.fillStyle = "#5ed684";
+    ctx.strokeStyle = "#172e6b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-20, H + 10);
+    ctx.quadraticCurveTo(W * 0.25, H - 72, W * 0.52, H - 28);
+    ctx.quadraticCurveTo(W * 0.78, H + 8, W + 20, H - 56);
+    ctx.lineTo(W + 20, H + 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Cheerful bouncing teardrop Puyos drifting happily in the sky!
+    const alpha = isTitleScreen ? 0.85 : 0.32;
     for (const fl of this.floaters) {
-      fl.x += (fl.vx + Math.sin(nowMs * 0.0012 + fl.wobblePhase) * 10) * dt;
+      fl.x += (fl.vx + Math.sin(nowMs * 0.0014 + fl.phase) * 12) * dt;
       fl.y += fl.vy * dt;
       if (fl.y < -fl.size) {
         fl.y = H + fl.size;
@@ -851,10 +913,7 @@ export class GameBackdropRenderer {
       if (fl.x < -fl.size) fl.x = W + fl.size;
       if (fl.x > W + fl.size) fl.x = -fl.size;
 
-      drawPuyoCell(ctx, fl.x, fl.y, fl.size, fl.color, {
-        alpha: Math.min(0.45, fl.alpha * alphaScale),
-        nowMs,
-      });
+      drawPuyoCell(ctx, fl.x, fl.y, fl.size, fl.color, { alpha, nowMs });
     }
   }
 }
