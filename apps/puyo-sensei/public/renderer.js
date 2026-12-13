@@ -470,14 +470,14 @@ export function renderBoard(canvas, state) {
     const seatCol = "rgba(220, 232, 255, 0.65)";
 
     const gtrSlots = [
-      { x: 0, y: 0, sym: "HOOK", color: hookCol },
-      { x: 1, y: 0, sym: "HOOK", color: hookCol },
+      { x: 0, y: 0, sym: "SOCK", color: hookCol },
+      { x: 1, y: 0, sym: "SOCK", color: hookCol },
       { x: 2, y: 0, sym: "SEAT", color: seatCol },
-      { x: 1, y: 2, sym: "HOOK", color: hookCol },
-      { x: 2, y: 1, sym: "HOOK", color: hookCol },
-      { x: 0, y: 1, sym: "TRIG", color: trigCol },
-      { x: 1, y: 1, sym: "TRIG", color: trigCol },
-      { x: 0, y: 2, sym: "TRIG", color: trigCol },
+      { x: 1, y: 2, sym: "SOCK", color: hookCol },
+      { x: 2, y: 1, sym: "SOCK", color: hookCol },
+      { x: 0, y: 1, sym: "FOOT", color: trigCol },
+      { x: 1, y: 1, sym: "FOOT", color: trigCol },
+      { x: 0, y: 2, sym: "FOOT", color: trigCol },
       { x: 0, y: 3, sym: "CUSH", color: cushCol },
       { x: 1, y: 3, sym: "CUSH", color: cushCol },
       { x: 0, y: 4, sym: "4TH", color: trigCol },

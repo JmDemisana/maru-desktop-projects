@@ -71,7 +71,7 @@ pub fn all_live_stages() -> Vec<LiveStageInfo> {
             number: 2,
             skill_key: "gtr_foundation".to_string(),
             title: "What Is GTR?".to_string(),
-            subtitle: "Floor Hook, L-Wall & Upper Hook".to_string(),
+            subtitle: "A Foot Wearing a Sock (King Setup!)".to_string(),
             goal_text: "Build a real 7/7 GTR core yourself from random RNG by tossing off-colors right.".to_string(),
             rng_note: "Empty board · Toss bad colors right".to_string(),
             icon: "🏰".to_string(),
@@ -299,23 +299,23 @@ fn build_checklist(
             let s1 = floor_hook_count == 2;
             let s2 = trig_count == 3;
             let s3 = seat_ready && upper_hook_count == 2;
-            let hook_lbl = if hook != EMPTY { color_name(hook) } else { "Hook" };
-            let trig_lbl = if trig != EMPTY { color_name(trig) } else { "Trigger" };
+            let hook_lbl = if hook != EMPTY { color_name(hook) } else { "Sock" };
+            let trig_lbl = if trig != EMPTY { color_name(trig) } else { "Foot" };
             vec![
                 ChecklistStep {
-                    label: format!("Floor Hook: 2 {} at Cols 1-2 Row 1 ({}/2)", hook_lbl, floor_hook_count),
+                    label: format!("Sock Sole: 2 {} at Cols 1-2 Row 1 ({}/2)", hook_lbl, floor_hook_count),
                     done: s1,
                     active: !s1,
                 },
                 ChecklistStep {
-                    label: format!("L-Trigger: 3 {} above Hook ({}/3)", trig_lbl, trig_count),
+                    label: format!("L-Shaped Foot: 3 {} inside Sock ({}/3)", trig_lbl, trig_count),
                     done: s2,
                     active: s1 && !s2,
                 },
                 ChecklistStep {
                     label: format!(
-                        "Col 3 Seat + 2 Upper {} at C2R3 & C3R2 ({}/2)",
-                        hook_lbl, upper_hook_count
+                        "Col 3 Seat + Wrap Sock Top & Toe (C2R3 & C3R2: {}/2)",
+                        upper_hook_count
                     ),
                     done: s3,
                     active: s1 && s2 && !s3,
@@ -1099,21 +1099,20 @@ pub fn compute_live_turn_guidance(
                 board.get(0, 1) == trig && board.get(1, 1) == trig && board.get(0, 2) == trig;
             let line = if !floor_hook_done && has_hook {
                 format!(
-                    "Your Hook color ({}) is here! Put 2 {}s on the bottom floor (Cols 1 & 2 Row 1) to anchor GTR!",
+                    "Your Sock color ({}) is here! Put 2 {}s on the floor (Cols 1 & 2 Row 1) as the sole of the sock!",
                     color_name(hook),
                     color_name(hook)
                 )
             } else if !trig_done && has_trig {
                 format!(
-                    "Your Trigger color ({}) arrived! Shape 3 {}s into an L-wall on Cols 1-2 above your {} Hook so the Hook stays split until firing!",
+                    "Your Foot color ({}) arrived! Shape 3 {}s into the L-shaped Foot inside your {} Sock (ankle C1R3, heel C1R2, toes C2R2)!",
                     color_name(trig),
                     color_name(trig),
                     color_name(hook)
                 )
             } else {
                 format!(
-                    "Your Hook color ({}) arrived! Place the upper 2 {}s at Col 2 Row 3 & Col 3 Row 2 — when {} pops, Col 2 drops straight down to link all 4 {}s!",
-                    color_name(hook),
+                    "Your Sock color ({}) arrived! Wrap the cuff & toe-cap at Col 2 Row 3 & Col 3 Row 2 — pulling the {} Foot out snaps all 4 {}s together!",
                     color_name(hook),
                     color_name(trig),
                     color_name(hook)

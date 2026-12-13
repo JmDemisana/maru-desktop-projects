@@ -85,31 +85,31 @@ export const STAGE_LESSONS = {
   },
 
   live_gtr_builder: {
-    title: "Stage 2: What Is GTR & Why It Is King",
+    title: "Stage 2: GTR = A Foot Wearing a Sock!",
     slides: [
       {
-        heading: "Why GTR? (Unlike Tetris, One Setup Rules!)",
-        caption: "Great Tanaka Rensa: 7 Puyos using ANY 2 colors!",
+        heading: "Picture a Foot Wearing a Sock! (Best Puyo Setup)",
+        caption: "Unlike Tetris (15+ openers), GTR is Puyo Puyo's #1 universal setup!",
         bullets: [
-          "Unlike Tetris (which has 15+ openers), GTR is the best universal setup in Puyo Puyo!",
-          "1. Floor Hook (2 Blue): 2 matching Puyos on Cols 1 & 2 Row 1.",
-          "2. L-Trigger (3 Red) + 3. Upper Hook (2 Blue at C2R3 & C3R2 on a Col 3 seat!).",
+          "THE SOCK (4 Blue): Sole under the foot (Cols 1-2 Row 1) + cuff over toes (Col 2 Row 3) + toe-cap (Col 3 Row 2).",
+          "THE FOOT (3 Red): L-shape sitting INSIDE the sock (ankle C1R3, heel C1R2, toes pointing right at C2R2)!",
+          "COL 3 SEAT: Put ANY color at Col 3 Row 1 so the sock's toe-cap has a floor to stand on!",
         ],
         frames: [
           {
-            label: "Step 1: 2 Hook Puyos on bottom (Cols 1-2)",
+            label: "Step 1: Bottom of the Sock (2 Blue on Cols 1-2 Row 1)",
             cells: parseBoard(["......", "......", "......", "......", "BB...."]),
             highlight: [[0, 0], [1, 0]],
             duration: 1500,
           },
           {
-            label: "Step 2: 3 Trigger Puyos form an L-Wall!",
+            label: "Step 2: Slide the Red FOOT inside the Sock! (L-shape)",
             cells: parseBoard(["......", "......", "R.....", "RR....", "BB...."]),
             highlight: [[0, 1], [1, 1], [0, 2]],
             duration: 1600,
           },
           {
-            label: "Step 3: Col 3 Seat + 2 Upper Hook Puyos = GTR!",
+            label: "Step 3: Col 3 Seat + Wrap the Top & Front of the Sock = GTR!",
             cells: parseBoard(["......", "......", "RB....", "RRB...", "BBG..."]),
             highlight: [[1, 2], [2, 1]],
             duration: 2000,
@@ -117,34 +117,34 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "Watch WHY GTR Chains Together!",
-        caption: "See how clearing the Red L-Wall drops Blue into all 4!",
+        heading: "Pull the Foot Out -> The Sock Snaps Shut!",
+        caption: "Watch WHY wrapping a Sock around a Foot automatically chains!",
         bullets: [
-          "The 4 Blue Hook Puyos are split (2 + 1 + 1) so they CANNOT pop early.",
-          "When you drop a 4th Red on Col 1, the Red L pops away!",
-          "Col 2's Blue falls 1 space straight down — bridging ALL 4 Blues!",
+          "While the Red Foot sits inside, the 4 Blue Sock pieces are held apart (can't pop early!).",
+          "Drop a 4th Red on Col 1 to pull the Red Foot out!",
+          "The top of the Blue Sock drops 1 cell into the empty space — snapping ALL 4 Blues together!",
         ],
         frames: [
           {
-            label: "Drop 4th Red on Col 1 -> Red L-Trigger Pops!",
+            label: "1. Pull the Red FOOT out! (Drop 4th Red on Col 1)",
             cells: parseBoard(["......", "R.....", "RB....", "RRB...", "BBG..."]),
             flash: [[0, 1], [1, 1], [0, 2], [0, 3]],
             duration: 1200,
           },
           {
-            label: "Col 2 Blue drops 1 cell & bridges ALL 4 Blues!",
+            label: "2. Top of the Blue SOCK drops straight down into the heel!",
             cells: parseBoard(["......", "......", "......", ".BB...", "BBG..."]),
             highlight: [[1, 1]],
             duration: 1100,
           },
           {
-            label: "2 CHAIN!! All 4 Hook Blues Pop Together!",
+            label: "3. 2 CHAIN!! All 4 pieces of the Sock snap together & pop!",
             cells: parseBoard(["......", "......", "......", ".BB...", "BBG..."]),
             flash: [[0, 0], [1, 0], [1, 1], [2, 1]],
             duration: 1100,
           },
           {
-            label: "And Col 3's Green feeds straight into your right-side tail!",
+            label: "4. And the Col 3 seat drops straight into your right-side tail!",
             cells: parseBoard(["......", "......", "......", "......", "..G..."]),
             highlight: [[2, 0]],
             duration: 1100,
@@ -152,12 +152,12 @@ export const STAGE_LESSONS = {
         ],
       },
       {
-        heading: "How to Build GTR With Messy Random RNG!",
-        caption: "The secret PPT never tells you: TOSS OFF-COLORS RIGHT!",
+        heading: "Build Your Own Foot & Sock With Random RNG!",
+        caption: "Any 2 colors work — toss 3rd/4th colors to Cols 4-6!",
         bullets: [
-          "Whatever 2 colors you start on Cols 1-2 become your Hook & Trigger!",
-          "Got a 3rd or 4th color? Put 1 on Col 3 Row 1 (seat), and toss extras to Cols 4-6!",
-          "NEVER dump random colors onto Col 1 or you bury your L-Trigger!",
+          "Whatever 2 colors you start on Cols 1-2 become your Sock & Foot!",
+          "Got a 3rd or 4th color? Put 1 at Col 3 Row 1 (seat), and toss extras cleanly to Cols 4-6!",
+          "NEVER dump random colors on Col 1 or you trap the ankle of your Foot!",
         ],
         frames: [
           {
@@ -167,7 +167,7 @@ export const STAGE_LESSONS = {
             duration: 1800,
           },
           {
-            label: "Wait calmly until Blue arrives -> 7/7 GTR Complete!",
+            label: "Wait calmly until your Sock color arrives -> 7/7 GTR Complete!",
             cells: parseBoard(["......", "......", "RB..YG", "RRB.YG", "BBG.YG"]),
             highlight: [[1, 2], [2, 1]],
             duration: 1800,
