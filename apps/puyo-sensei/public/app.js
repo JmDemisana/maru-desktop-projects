@@ -10,6 +10,7 @@ import {
   COLS,
 } from "./renderer.js";
 import { generatePptQueue, PptPieceController } from "./puyo-input.js";
+import { STAGE_LESSONS, renderLessonFrame } from "./lessons.js";
 import { sound } from "./audio.js";
 
 const invoke = (cmd, args = {}) => {
@@ -94,8 +95,13 @@ const app = {
   activeStage: null,
   activeMistake: null,
   coachGoal: "balanced_gtr",
-  autoGhost: true,
+  autoGhost: false, // ZERO shadowing by default so you genuinely learn & decide yourself!
   stageAlreadyCelebrated: false,
+  seenLessons: new Set(),
+  lessonStageId: null,
+  lessonSlideIdx: 0,
+  lessonFrameIdx: 0,
+  lessonFrameTimerMs: 0,
 
   // Board & Live RNG State
   board: new Array(84).fill(0),
@@ -213,6 +219,23 @@ const dom = {
   coachCardEyebrow: document.getElementById("coach-card-eyebrow"),
   practiceGoalSelect: document.getElementById("practice-goal-select"),
   coachObjective: document.getElementById("coach-objective"),
+  liveChecklist: document.getElementById("live-checklist"),
+
+  // Lesson Chalkboard Modal
+  btnOpenLesson: document.getElementById("btn-open-lesson"),
+  modalLesson: document.getElementById("modal-lesson"),
+  lessonSlidePill: document.getElementById("lesson-slide-pill"),
+  lessonTitle: document.getElementById("lesson-title"),
+  lessonCanvas: document.getElementById("lesson-canvas"),
+  lessonFrameCaption: document.getElementById("lesson-frame-caption"),
+  lessonSlideHeading: document.getElementById("lesson-slide-heading"),
+  lessonSlideSub: document.getElementById("lesson-slide-sub"),
+  lessonBullets: document.getElementById("lesson-bullets"),
+  lessonDots: document.getElementById("lesson-dots"),
+  lessonPrevBtn: document.getElementById("lesson-prev-btn"),
+  lessonNextBtn: document.getElementById("lesson-next-btn"),
+  lessonPlayBtn: document.getElementById("lesson-play-btn"),
+  lessonSkipBtn: document.getElementById("lesson-skip-btn"),
 
   // Modals
   modalControls: document.getElementById("modal-controls"),
@@ -245,10 +268,70 @@ const controller = new PptPieceController(
 
 function isAnyModalOpen() {
   return (
+    !dom.modalLesson.classList.contains("hidden") ||
     !dom.modalControls.classList.contains("hidden") ||
     !dom.modalRematch.classList.contains("hidden") ||
     !dom.tacticsModal.classList.contains("hidden")
   );
+}
+
+function openLessonModal(stageId) {
+  const key = STAGE_LESSONS[stageId] ? stageId : "live_gtr_builder";
+  app.lessonStageId = key;
+  app.lessonSlideIdx = 0;
+  app.lessonFrameIdx = 0;
+  app.lessonFrameTimerMs = 0;
+  app.seenLessons.add(key);
+  renderLessonSlide();
+  dom.modalLesson.classList.remove("hidden");
+  controller.clearInput();
+  syncControllerActive();
+}
+
+function closeLessonModal() {
+  dom.modalLesson.classList.add("hidden");
+  syncControllerActive();
+}
+
+function renderLessonSlide() {
+  const lesson = STAGE_LESSONS[app.lessonStageId];
+  if (!lesson) return;
+  const total = lesson.slides.length;
+  const slide = lesson.slides[app.lessonSlideIdx];
+  if (!slide) return;
+
+  app.lessonFrameIdx = 0;
+  app.lessonFrameTimerMs = 0;
+
+  dom.lessonSlidePill.textContent = `CONCEPT BRIEFING · ${app.lessonSlideIdx + 1} / ${total}`;
+  dom.lessonTitle.textContent = lesson.title;
+  dom.lessonSlideHeading.textContent = slide.heading;
+  dom.lessonSlideSub.textContent = slide.caption;
+
+  dom.lessonBullets.innerHTML = "";
+  for (const b of slide.bullets) {
+    const li = document.createElement("li");
+    li.textContent = b;
+    dom.lessonBullets.appendChild(li);
+  }
+
+  dom.lessonDots.innerHTML = "";
+  for (let i = 0; i < total; i++) {
+    const d = document.createElement("span");
+    d.className = `lesson-dot${i === app.lessonSlideIdx ? " active" : ""}`;
+    dom.lessonDots.appendChild(d);
+  }
+
+  dom.lessonPrevBtn.classList.toggle("hidden", app.lessonSlideIdx === 0);
+  const isLast = app.lessonSlideIdx === total - 1;
+  dom.lessonNextBtn.classList.toggle("hidden", isLast);
+  dom.lessonPlayBtn.classList.toggle("hidden", !isLast);
+
+  const f = slide.frames[0];
+  if (f) {
+    dom.lessonFrameCaption.textContent = f.label;
+    renderLessonFrame(dom.lessonCanvas, f, performance.now(), app.profile?.keybinds?.colorblind_shapes || false);
+  }
 }
 
 function syncControllerActive() {
@@ -555,6 +638,9 @@ async function startLiveStage(stageInfo) {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
+  if (!app.seenLessons.has(stageInfo.id)) {
+    openLessonModal(stageInfo.id);
+  }
 }
 
 async function startFreePlay() {
@@ -585,6 +671,9 @@ async function startFreePlay() {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
+  if (!app.seenLessons.has(stageInfo.id)) {
+    openLessonModal(stageInfo.id);
+  }
 }
 
 async function startVsBattle() {
@@ -622,6 +711,9 @@ async function startVsBattle() {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
+  if (!app.seenLessons.has(stageInfo.id)) {
+    openLessonModal(stageInfo.id);
+  }
 }
 
 async function startMistakeReplay(pm) {
@@ -652,6 +744,9 @@ async function startMistakeReplay(pm) {
 
   showScreen("arena");
   await refreshDiagnosisAndGuidance();
+  if (!app.seenLessons.has(stageInfo.id)) {
+    openLessonModal(stageInfo.id);
+  }
 }
 
 /**
@@ -710,7 +805,19 @@ async function applyLiveGuidanceUI(g) {
   dom.hudProgressPct.textContent = `${g.stage_progress_pct}%`;
   dom.hudProgressFill.style.width = `${g.stage_progress_pct}%`;
 
-  // Auto-ghost shows subtle suggestion while learning (toggleable with 1 click in top HUD!)
+  // Render live 3-step conceptual setup checklist!
+  if (dom.liveChecklist && Array.isArray(g.checklist)) {
+    dom.liveChecklist.innerHTML = "";
+    for (const step of g.checklist) {
+      const row = document.createElement("div");
+      row.className = `check-step${step.done ? " done" : step.active ? " active" : ""}`;
+      const mark = step.done ? "✓" : step.active ? "▶" : "○";
+      row.innerHTML = `<span class="check-box-icon">${mark}</span><span>${step.label}</span>`;
+      dom.liveChecklist.appendChild(row);
+    }
+  }
+
+  // Only draw ghost when player explicitly enables training wheels (OFF by default!)
   if (app.autoGhost && g.recommended_placement) {
     app.hintGhost = g.recommended_placement;
   } else {
@@ -1303,6 +1410,28 @@ function mainLoop(nowMs) {
     app.backdrop.render(nowMs, dt, app.currentScreen === "title");
   }
 
+  // Animate Visual Lesson Chalkboard smoothly when open!
+  if (!dom.modalLesson.classList.contains("hidden") && app.lessonStageId) {
+    const lesson = STAGE_LESSONS[app.lessonStageId];
+    const slide = lesson?.slides?.[app.lessonSlideIdx];
+    if (slide && slide.frames.length > 0) {
+      const curFrame = slide.frames[app.lessonFrameIdx % slide.frames.length];
+      app.lessonFrameTimerMs += dt;
+      if (slide.frames.length > 1 && app.lessonFrameTimerMs >= (curFrame.duration || 1400)) {
+        app.lessonFrameTimerMs = 0;
+        app.lessonFrameIdx = (app.lessonFrameIdx + 1) % slide.frames.length;
+        const nextF = slide.frames[app.lessonFrameIdx];
+        dom.lessonFrameCaption.textContent = nextF.label;
+      }
+      renderLessonFrame(
+        dom.lessonCanvas,
+        slide.frames[app.lessonFrameIdx % slide.frames.length],
+        nowMs,
+        app.profile?.keybinds?.colorblind_shapes || false
+      );
+    }
+  }
+
   if (app.currentScreen === "arena") {
     const isPlaying =
       !app.animatingChain &&
@@ -1422,6 +1551,36 @@ function wireEvents() {
     }
   });
   document.getElementById("arena-controls-btn").addEventListener("click", () => openControlsModal());
+
+  dom.btnOpenLesson.addEventListener("click", () => {
+    const targetId = app.activeStage
+      ? app.activeStage.id
+      : app.coachGoal === "transition"
+        ? "live_transition"
+        : app.coachGoal === "key_puyo"
+          ? "live_key_puyo"
+          : app.coachGoal === "stall_harass"
+            ? "live_stalling"
+            : app.arenaMode === "vs"
+              ? "live_counter_vs_accept"
+              : "live_gtr_builder";
+    openLessonModal(targetId);
+  });
+  dom.lessonPrevBtn.addEventListener("click", () => {
+    if (app.lessonSlideIdx > 0) {
+      app.lessonSlideIdx -= 1;
+      renderLessonSlide();
+    }
+  });
+  dom.lessonNextBtn.addEventListener("click", () => {
+    const lesson = STAGE_LESSONS[app.lessonStageId];
+    if (lesson && app.lessonSlideIdx + 1 < lesson.slides.length) {
+      app.lessonSlideIdx += 1;
+      renderLessonSlide();
+    }
+  });
+  dom.lessonPlayBtn.addEventListener("click", () => closeLessonModal());
+  dom.lessonSkipBtn.addEventListener("click", () => closeLessonModal());
 
   dom.toggleAutoGhost.addEventListener("click", () => {
     app.autoGhost = !app.autoGhost;
@@ -1543,7 +1702,9 @@ function wireEvents() {
     }
 
     if (e.code === "Escape") {
-      if (!dom.modalControls.classList.contains("hidden")) {
+      if (!dom.modalLesson.classList.contains("hidden")) {
+        closeLessonModal();
+      } else if (!dom.modalControls.classList.contains("hidden")) {
         closeControlsModal();
       } else if (!dom.modalRematch.classList.contains("hidden")) {
         dom.modalRematch.classList.add("hidden");

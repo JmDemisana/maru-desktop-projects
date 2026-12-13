@@ -113,11 +113,14 @@
         </div>
 
         <div class="hud-right-group">
-          <button class="ink-chip active" id="toggle-auto-ghost" title="Show Coach ghost spot on board">
-            Ghost: <strong id="lbl-auto-ghost">ON</strong>
+          <button class="ink-btn ib-blue" id="btn-open-lesson" title="Open animated visual lesson chalkboard">
+            📖 Lesson
           </button>
-          <button class="ink-chip active" id="toggle-gtr-guide" title="Show soft GTR corner guide">
-            GTR Guide
+          <button class="ink-chip" id="toggle-auto-ghost" title="Keep OFF to build it yourself! Turn ON only if you want training wheels.">
+            Ghost: <strong id="lbl-auto-ghost">OFF</strong>
+          </button>
+          <button class="ink-chip active" id="toggle-gtr-guide" title="Show soft color-matched GTR slot guide">
+            GTR Blueprint
           </button>
           <button class="ink-chip" id="toggle-hard-drop" title="Toggle Space Hard Drop (PPT keeps OFF by default)">
             Hard Drop: <strong id="lbl-hard-drop">OFF</strong>
@@ -251,10 +254,10 @@
             </div>
           </div>
 
-          <!-- Stage Mission Plaque -->
+          <!-- Live 3-Step Setup Checklist (Shows HOW to build it without shadowing!) -->
           <div class="mission-plaque">
             <div class="mp-head">
-              <span class="mp-tag" id="coach-card-eyebrow">STAGE GOAL</span>
+              <span class="mp-tag" id="coach-card-eyebrow">SETUP STEPS</span>
               <select id="practice-goal-select" class="puyo-select compact hidden">
                 <option value="balanced_gtr">Focus: GTR Building</option>
                 <option value="plan_ahead">Focus: Clean Next Queue</option>
@@ -263,13 +266,47 @@
                 <option value="stall_harass">Focus: Side Stalls</option>
               </select>
             </div>
-            <p class="mp-body" id="coach-objective">
-              Build a real 7/7 GTR core from random RNG! Toss bad colors to Cols 4 to 6 until your hook &amp; trigger colors arrive.
-            </p>
+            <div class="checklist-stack" id="live-checklist"></div>
+            <p class="mp-body hidden" id="coach-objective"></p>
           </div>
         </aside>
       </div>
     </section>
+  </div>
+
+  <!-- ==================== IN-GAME MODAL: VISUAL LESSON CHALKBOARD ==================== -->
+  <div class="modal-backdrop hidden" id="modal-lesson">
+    <div class="puyo-modal lesson-modal">
+      <div class="modal-header">
+        <div>
+          <span class="banner-sub-pill" id="lesson-slide-pill">CONCEPT BRIEFING · 1 / 3</span>
+          <h2 id="lesson-title">What Is GTR &amp; How to Set It Up</h2>
+        </div>
+        <button class="ink-btn ib-white" id="lesson-skip-btn">Skip → Play Now</button>
+      </div>
+
+      <div class="lesson-body">
+        <div class="lesson-board-col">
+          <div class="lesson-canvas-frame">
+            <canvas id="lesson-canvas" width="264" height="308"></canvas>
+          </div>
+          <div class="lesson-frame-caption" id="lesson-frame-caption">Watch how GTR works!</div>
+        </div>
+
+        <div class="lesson-copy-col">
+          <h3 id="lesson-slide-heading">What Does GTR Actually Mean?</h3>
+          <p class="lesson-sub" id="lesson-slide-sub"></p>
+          <ul class="lesson-bullets" id="lesson-bullets"></ul>
+
+          <div class="lesson-dots" id="lesson-dots"></div>
+          <div class="lesson-nav-row">
+            <button class="mini-puyo-btn mp-white" id="lesson-prev-btn">◀ Back</button>
+            <button class="mini-puyo-btn mp-blue" id="lesson-next-btn">Next ▶</button>
+            <button class="mini-puyo-btn mp-green hidden" id="lesson-play-btn">▶ Try It Yourself (No Ghost!)</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ==================== IN-GAME MODAL: CONTROLS (Esc) ==================== -->

@@ -461,19 +461,26 @@ export function renderBoard(canvas, state) {
     ctx.restore();
   }
 
-  // Soft GTR Blueprint Circles on Cols 1-3
+  // Color-Adaptive GTR Blueprint Circles (tints to YOUR own chosen Hook & Trigger colors!)
   if (state.showGtrOverlay && !state.isOpponent) {
+    const gtr = state.diagnosis?.gtr;
+    const hookCol = gtr?.hook_color ? PALETTE[gtr.hook_color]?.hi : "rgba(128, 200, 255, 0.85)";
+    const trigCol = gtr?.trigger_color ? PALETTE[gtr.trigger_color]?.hi : "rgba(255, 130, 152, 0.88)";
+    const cushCol = gtr?.cushion_color ? PALETTE[gtr.cushion_color]?.hi : "rgba(255, 224, 92, 0.78)";
+    const seatCol = "rgba(220, 232, 255, 0.65)";
+
     const gtrSlots = [
-      { x: 0, y: 0, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
-      { x: 1, y: 0, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
-      { x: 1, y: 2, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
-      { x: 2, y: 1, sym: "◆", color: "rgba(92, 184, 255, 0.7)" },
-      { x: 0, y: 1, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
-      { x: 1, y: 1, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
-      { x: 0, y: 2, sym: "★", color: "rgba(255, 102, 128, 0.75)" },
-      { x: 0, y: 3, sym: "☁", color: "rgba(255, 214, 36, 0.65)" },
-      { x: 1, y: 3, sym: "☁", color: "rgba(255, 214, 36, 0.65)" },
-      { x: 0, y: 4, sym: "🔑", color: "rgba(255, 214, 36, 0.72)" },
+      { x: 0, y: 0, sym: "HOOK", color: hookCol },
+      { x: 1, y: 0, sym: "HOOK", color: hookCol },
+      { x: 2, y: 0, sym: "SEAT", color: seatCol },
+      { x: 1, y: 2, sym: "HOOK", color: hookCol },
+      { x: 2, y: 1, sym: "HOOK", color: hookCol },
+      { x: 0, y: 1, sym: "TRIG", color: trigCol },
+      { x: 1, y: 1, sym: "TRIG", color: trigCol },
+      { x: 0, y: 2, sym: "TRIG", color: trigCol },
+      { x: 0, y: 3, sym: "CUSH", color: cushCol },
+      { x: 1, y: 3, sym: "CUSH", color: cushCol },
+      { x: 0, y: 4, sym: "4TH", color: trigCol },
     ];
     ctx.save();
     for (const slot of gtrSlots) {
@@ -481,17 +488,18 @@ export function renderBoard(canvas, state) {
       const sx = slot.x * S + S * 0.5;
       const sy = (12 - slot.y) * S + S * 0.5;
       ctx.strokeStyle = slot.color;
+      ctx.globalAlpha = 0.72;
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(sx, sy, S * 0.36, 0, Math.PI * 2);
+      ctx.arc(sx, sy, S * 0.39, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = slot.color;
-      ctx.font = `700 ${Math.round(S * 0.28)}px "Segoe UI Emoji", sans-serif`;
+      ctx.font = `900 ${Math.round(S * 0.19)}px "Segoe UI Rounded", sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(slot.sym, sx, sy + 1);
+      ctx.fillText(slot.sym, sx, sy);
     }
     ctx.restore();
   }

@@ -274,6 +274,7 @@ html, body {
 
 .ib-white { background: var(--cream); color: var(--ink); }
 .ib-yellow { background: var(--p-yellow); color: var(--ink); }
+.ib-blue { background: var(--p-blue); color: #ffffff; }
 .ib-red { background: var(--p-red); color: #ffffff; }
 
 .ink-chip { background: var(--cream-2); color: var(--ink); }
@@ -872,6 +873,125 @@ html, body {
   background: var(--ink);
   padding: 2px 9px;
   border-radius: 99px;
+}
+
+.checklist-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.check-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: #edf6ff;
+  border: 2px solid rgba(23, 46, 107, 0.25);
+  color: var(--ink-soft);
+}
+.check-step.active {
+  background: #fff6c2;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.check-step.done {
+  background: var(--p-green);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+.check-box-icon {
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+/* Interactive Visual Lesson Chalkboard Modal */
+.lesson-modal { width: min(760px, 95vw); }
+.lesson-body {
+  display: grid;
+  grid-template-columns: 286px 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.lesson-board-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lesson-canvas-frame {
+  padding: 8px;
+  background: #dff2ff;
+  border: 3.5px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 0 5px 0 var(--ink);
+}
+#lesson-canvas {
+  display: block;
+  border-radius: 10px;
+  border: 2.5px solid var(--ink);
+}
+.lesson-frame-caption {
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+  color: var(--ink);
+  background: var(--p-yellow);
+  border: 2.5px solid var(--ink);
+  border-radius: 99px;
+  padding: 4px 12px;
+  width: 100%;
+}
+.lesson-copy-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lesson-copy-col h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.lesson-sub {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--p-blue-d);
+}
+.lesson-bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  font-weight: 700;
+  color: var(--ink);
+}
+.lesson-dots {
+  display: flex;
+  gap: 7px;
+  margin-top: 4px;
+}
+.lesson-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #cde4ff;
+  border: 2px solid var(--ink);
+}
+.lesson-dot.active { background: var(--p-red); transform: scale(1.2); }
+.lesson-nav-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .review-actions { display: flex; gap: 8px; margin-top: 8px; }
