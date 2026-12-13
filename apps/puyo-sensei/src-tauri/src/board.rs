@@ -582,35 +582,12 @@ mod tests {
 
     #[test]
     fn test_basic_4_chain_stairs_ppt_scoring() {
-        // Classic 2-step + 3-step stairs test:
-        // Col 0: R, R, R (rows 0..2), G (row 3)
-        // Col 1: G, G, G (rows 0..2), B (row 3)
-        // Col 2: B, B, B (rows 0..2), Y (row 3)
-        // Col 3: Y, Y, Y (rows 0..2)
-        // Drop R on Col 0 -> triggers 4-chain (R -> G -> B -> Y)
+        // Col 0: R,R,R,R,G -> 4 R pop (step 1: 40 pts)
+        // G falls to (0,0) connecting to Col 1 (1,0..2) G -> 4 G pop (step 2: 40 * 8 = 320 pts)
+        // B at (1,3) falls to (1,0) connecting to Col 2 (2,0..2) B -> 4 B pop (step 3: 40 * 16 = 640 pts)
+        // Y at (2,3) falls to (2,0) connecting to Col 3 (3,0..2) Y -> 4 Y pop (step 4: 40 * 32 = 1280 pts)
+        // Total = 40 + 320 + 640 + 1280 = 2280 pts -> All Clear! Nuisance = 2280 / 70 = 32!
         let mut b = Board::from_rows_top_down(&[
-            "GBY...",
-            "RGBY..",
-            "RGBY..",
-            "RGBY..",
-        ]);
-        // Wait: top-down row 3 is G B Y . . ., row 2..0 is R G B Y
-        // Let's drop R on col 0: wait col 0 has R,R,R,G so R on col 0 sits on G!
-        // For stairs, R trigger is on top of G, wait: in classic stairs, col 0 has 3 R on bottom and 1 G on top?
-        // No! If G is on top of R, popping R drops G onto col 0 (still only 1 G in col 0, needs col 1 to hold 3 G at rows 0..2, so G falls to row 0 and touches col 1 row 0!).
-        // Let's verify! Col 0: y0=R, y1=R, y2=R, y3=G. Wait if we drop R on col 0, R lands at y4 (doesn't touch y2 R!).
-        // Instead drop R on col 0 BEFORE G, or put R at (1,3) or test with 4 R already at col 0!
-        b = Board::from_rows_top_down(&[
-            "G.....",
-            "R.....",
-            "RGBY..",
-            "RGBY..",
-            "RGBY..",
-        ]);
-        // Col 0: y0=R, y1=R, y2=R, y3=R (4 R!), y4=G -> R pops, G falls to y0 touching Col 1 (y0..2 G)!
-        // Wait: G at col 0 is y4, after R clears G lands at y0 -> touches col 1 y0 G -> 4 G pop!
-        // Let's put B on col 1 top (y3) and Y on col 2 top (y3)!
-        b = Board::from_rows_top_down(&[
             "G.....",
             "RBY...",
             "RGBY..",

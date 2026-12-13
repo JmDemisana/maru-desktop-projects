@@ -699,7 +699,7 @@ pub fn simulate_trigger_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{BLUE, GREEN, RED, YELLOW};
+    use crate::board::{BLUE, RED, YELLOW};
 
     #[test]
     fn test_gtr_with_zabuton_transition_and_key_detection() {

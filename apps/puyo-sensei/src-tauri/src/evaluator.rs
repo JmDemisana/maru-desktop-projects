@@ -627,7 +627,7 @@ pub fn review_player_move(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{BLUE, GREEN, RED, YELLOW};
+    use crate::board::{GREEN, RED, YELLOW};
 
     #[test]
     fn test_lookahead_recommends_key_puyo_and_flags_buried_trigger() {
