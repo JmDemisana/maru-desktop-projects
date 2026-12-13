@@ -1,0 +1,18 @@
+[package]
+name = "puyo-sensei"
+version = "1.0.0"
+description = "Puyo Sensei — adaptive Puyo Puyo Tetris strategy coach for lookahead, GTR, transitions, key puyos, stalling, and counter vs accept decisions"
+authors = ["Maru"]
+edition = "2021"
+
+[lib]
+name = "puyo_sensei_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
