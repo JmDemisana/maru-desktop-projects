@@ -234,9 +234,11 @@ fn eval_single_step(
                     .map(|t| t.chains)
                     .unwrap_or(0);
                 if res.all_clear {
-                    val += 180.0;
+                    val += 480.0 + (res.chains as f32) * 95.0;
+                } else if res.chains >= 4 && res.chains >= prev_best_chain {
+                    val += (res.chains as f32) * 125.0 + (res.nuisance as f32) * 1.2;
                 } else if res.chains >= 5 {
-                    val += (res.chains as f32) * 35.0;
+                    val += (res.chains as f32) * 90.0;
                 } else if prev_best_chain >= 3 && after_best + 1 < prev_best_chain {
                     // Premature pop wrecked our main build!
                     val -= 115.0;
@@ -502,47 +504,60 @@ pub fn review_player_move(
         .map(|t| t.chains)
         .unwrap_or(0);
 
+    let effective_chains = after_pot.max(player_res.chains);
+    let fired_strong_chain = goal != CoachGoal::StallHarass
+        && (player_res.all_clear || (player_res.chains >= 4 && player_res.chains >= prev_pot));
+
     let mut tags = Vec::new();
     if after_player.is_topped_out() || diag_after.heights[2] >= 10 {
         tags.push(MistakeTag::TopOutRisk);
     }
-    if diag_after.gtr.trigger_buried && !diag_before.gtr.trigger_buried {
-        tags.push(MistakeTag::BuriedTrigger);
-    }
-    if diag_after.gtr.color_conflict && !diag_before.gtr.color_conflict {
-        tags.push(MistakeTag::BrokenGtrConflict);
-    }
-    if diag_after.gtr.col3_choked && !diag_before.gtr.col3_choked {
-        tags.push(MistakeTag::ChokedCol3);
-    }
-    if player_res.chains >= 1
-        && player_res.chains <= 2
-        && prev_pot >= 3
-        && after_pot + 2 <= prev_pot
-        && goal != CoachGoal::StallHarass
-        && !player_res.all_clear
-    {
-        tags.push(MistakeTag::PrematurePop);
-    }
-    if player_chigiri >= 2 && best.chigiri == 0 && score_loss >= 24.0 {
-        tags.push(MistakeTag::ExcessiveChigiri);
-    }
-    // Did player miss an available key puyo in their active pair?
-    if !diag_before.key_opportunities.is_empty() && score_loss >= 32.0 {
-        let had_key_color = diag_before
-            .key_opportunities
-            .iter()
-            .any(|k| k.color == active.axis || k.color == active.child);
-        if had_key_color && after_pot <= prev_pot {
-            tags.push(MistakeTag::MissedKeyBridge);
+    if !fired_strong_chain {
+        if diag_after.gtr.trigger_buried && !diag_before.gtr.trigger_buried {
+            tags.push(MistakeTag::BuriedTrigger);
+        }
+        if diag_after.gtr.color_conflict && !diag_before.gtr.color_conflict {
+            tags.push(MistakeTag::BrokenGtrConflict);
+        }
+        if diag_after.gtr.col3_choked && !diag_before.gtr.col3_choked {
+            tags.push(MistakeTag::ChokedCol3);
+        }
+        if player_res.chains >= 1
+            && player_res.chains <= 2
+            && prev_pot >= 3
+            && after_pot + 2 <= prev_pot
+            && goal != CoachGoal::StallHarass
+            && !player_res.all_clear
+        {
+            tags.push(MistakeTag::PrematurePop);
+        }
+        if player_chigiri >= 2 && best.chigiri == 0 && score_loss >= 24.0 {
+            tags.push(MistakeTag::ExcessiveChigiri);
+        }
+        // Did player miss an available key puyo in their active pair?
+        if !diag_before.key_opportunities.is_empty() && score_loss >= 32.0 {
+            let had_key_color = diag_before
+                .key_opportunities
+                .iter()
+                .any(|k| k.color == active.axis || k.color == active.child);
+            if had_key_color && effective_chains <= prev_pot {
+                tags.push(MistakeTag::MissedKeyBridge);
+            }
+        }
+        // If lookahead found a significantly stronger line using Next 1/Next 2
+        if score_loss >= 40.0 && tags.is_empty() && next1.is_some() {
+            tags.push(MistakeTag::IgnoredNextQueue);
         }
     }
-    // If lookahead found a significantly stronger line using Next 1/Next 2
-    if score_loss >= 40.0 && tags.is_empty() && next1.is_some() {
-        tags.push(MistakeTag::IgnoredNextQueue);
-    }
 
-    let grade = if player_placement == best.placement || score_loss <= 6.0 {
+    let grade = if fired_strong_chain {
+        let best_ch = best.potential_chains.max(best.resulting_chains);
+        if player_res.all_clear || player_res.chains >= best_ch {
+            MoveGrade::Brilliant
+        } else {
+            MoveGrade::Good
+        }
+    } else if player_placement == best.placement || score_loss <= 6.0 {
         MoveGrade::Brilliant
     } else if score_loss <= 22.0 && tags.is_empty() {
         MoveGrade::Good
@@ -554,76 +569,99 @@ pub fn review_player_move(
         MoveGrade::Blunder
     };
 
-    let feedback = match grade {
-        MoveGrade::Brilliant => format!(
-            "Clean read! {} matches the strongest line ({}-chain ready).",
-            if player_chigiri == 0 {
-                "No-split drop that"
-            } else {
-                "Smart placement that"
-            },
-            after_pot.max(player_res.chains)
-        ),
-        MoveGrade::Good => format!(
-            "Solid placement! Keeps your board clean ({}-chain ready). Another option: {}",
-            after_pot.max(player_res.chains),
-            best.reason
-        ),
-        MoveGrade::Inaccuracy => {
-            if player_chigiri > 0 && best.chigiri == 0 {
+    let feedback = if fired_strong_chain {
+        if player_res.all_clear {
+            if best.resulting_chains == 0 && best.potential_chains >= 4 {
                 format!(
-                    "Uneven split drop! One half hung over a cliff and fell slower. Cleaner: {}",
-                    best.reason
+                    "ALL CLEAR!! Fired a clean {}-chain and wiped the whole board! (Pro tip: placing the key color on bottom keeps it armed unfired if you want to build even taller!)",
+                    player_res.chains
                 )
-            } else if let Some(tag) = tags.first() {
-                format!("Small slip ({}). Cleaner: {}", tag.label(), best.reason)
             } else {
-                format!("Playable! A cleaner spot was: {}", best.reason)
+                format!(
+                    "ALL CLEAR!! Fired a clean {}-chain and wiped the entire board!",
+                    player_res.chains
+                )
             }
+        } else if best.resulting_chains == 0 && best.potential_chains >= player_res.chains {
+            format!(
+                "Nice {}-chain fired! (Pro tip: placing the key color on bottom holds it unfired so you can extend even higher before firing!)",
+                player_res.chains
+            )
+        } else {
+            format!("Awesome {}-chain fired!", player_res.chains)
         }
-        MoveGrade::Mistake | MoveGrade::Blunder => {
-            if tags.contains(&MistakeTag::BuriedTrigger) {
-                format!(
-                    "Careful: you buried your GTR trigger! Keep Col 1 open or lay a real cushion. Better: {}",
-                    best.reason
-                )
-            } else if tags.contains(&MistakeTag::PrematurePop) {
-                format!(
-                    "Early pop! Firing that {}-chain broke your {}-chain build underneath. Better: {}",
-                    player_res.chains, prev_pot, best.reason
-                )
-            } else if tags.contains(&MistakeTag::BrokenGtrConflict) {
-                format!(
-                    "Sock color leak! That color touches your GTR Foot or Sock early. Better: {}",
-                    best.reason
-                )
-            } else if tags.contains(&MistakeTag::MissedKeyBridge) {
-                format!(
-                    "Missed Key Puyo! You had the exact color to bridge your suspended chain. Better: {}",
-                    best.reason
-                )
-            } else if tags.contains(&MistakeTag::ChokedCol3) {
-                format!(
-                    "Column 3 is choking! Stacking the Danger column without a cushion traps your transition. Better: {}",
-                    best.reason
-                )
-            } else if tags.contains(&MistakeTag::ExcessiveChigiri)
-                || (player_chigiri > 0 && best.chigiri == 0)
-            {
-                format!(
-                    "Cliff split drop! Placing sideways across uneven heights separated your pair and lost tempo. Better: {}",
-                    best.reason
-                )
-            } else if best.potential_chains > after_pot && best.potential_chains >= 2 {
-                format!(
-                    "That spot leaves a {}-chain setup on the table (your drop left {}-ch). Better: {}",
-                    best.potential_chains, after_pot, best.reason
-                )
-            } else {
-                format!(
-                    "Stronger shape available here! Better: {}",
-                    best.reason
-                )
+    } else {
+        match grade {
+            MoveGrade::Brilliant => format!(
+                "Clean read! {} matches the strongest line ({}-chain ready).",
+                if player_chigiri == 0 {
+                    "No-split drop that"
+                } else {
+                    "Smart placement that"
+                },
+                effective_chains
+            ),
+            MoveGrade::Good => format!(
+                "Solid placement! Keeps your board clean ({}-chain ready). Another option: {}",
+                effective_chains,
+                best.reason
+            ),
+            MoveGrade::Inaccuracy => {
+                if player_chigiri > 0 && best.chigiri == 0 {
+                    format!(
+                        "Uneven split drop! One half hung over a cliff and fell slower. Cleaner: {}",
+                        best.reason
+                    )
+                } else if let Some(tag) = tags.first() {
+                    format!("Small slip ({}). Cleaner: {}", tag.label(), best.reason)
+                } else {
+                    format!("Playable! A cleaner spot was: {}", best.reason)
+                }
+            }
+            MoveGrade::Mistake | MoveGrade::Blunder => {
+                if tags.contains(&MistakeTag::BuriedTrigger) {
+                    format!(
+                        "Careful: you buried your GTR trigger! Keep Col 1 open or lay a real cushion. Better: {}",
+                        best.reason
+                    )
+                } else if tags.contains(&MistakeTag::PrematurePop) {
+                    format!(
+                        "Early pop! Firing that {}-chain broke your {}-chain build underneath. Better: {}",
+                        player_res.chains, prev_pot, best.reason
+                    )
+                } else if tags.contains(&MistakeTag::BrokenGtrConflict) {
+                    format!(
+                        "Sock color leak! That color touches your GTR Foot or Sock early. Better: {}",
+                        best.reason
+                    )
+                } else if tags.contains(&MistakeTag::MissedKeyBridge) {
+                    format!(
+                        "Missed Key Puyo! You had the exact color to bridge your suspended chain. Better: {}",
+                        best.reason
+                    )
+                } else if tags.contains(&MistakeTag::ChokedCol3) {
+                    format!(
+                        "Column 3 is choking! Stacking the Danger column without a cushion traps your transition. Better: {}",
+                        best.reason
+                    )
+                } else if tags.contains(&MistakeTag::ExcessiveChigiri)
+                    || (player_chigiri > 0 && best.chigiri == 0)
+                {
+                    format!(
+                        "Cliff split drop! Placing sideways across uneven heights separated your pair and lost tempo. Better: {}",
+                        best.reason
+                    )
+                } else if best.potential_chains > after_pot && best.potential_chains >= 2 {
+                    format!(
+                        "That spot leaves a {}-chain setup on the table (your drop left {}-ch). Better: {}",
+                        best.potential_chains, after_pot, best.reason
+                    )
+                } else {
+                    format!(
+                        "Stronger shape available here! Better: {}",
+                        best.reason
+                    )
+                }
             }
         }
     };
@@ -696,5 +734,34 @@ mod tests {
             good_review,
             bad_review
         );
+    }
+
+    #[test]
+    fn test_firing_4chain_all_clear_with_key_is_brilliant_not_missed_key() {
+        use crate::board::BLUE;
+        // Exact Stage 4 board where dropping Blue bottom + Yellow top on Col 1 fires a 4-chain All Clear!
+        let b = Board::from_rows_top_down(&[
+            ".YG...",
+            "BBB...",
+            "YRG...",
+            "YYRG..",
+            "RRGG..",
+        ]);
+        let rev = review_player_move(
+            &b,
+            Pair::new(BLUE, YELLOW),
+            Placement::new(0, 0),
+            Some(Pair::new(RED, YELLOW)),
+            Some(Pair::new(GREEN, GREEN)),
+            CoachGoal::KeyPuyo,
+            0,
+        );
+        assert_eq!(rev.grade, MoveGrade::Brilliant, "4-chain All Clear must be Brilliant: {:?}", rev);
+        assert!(
+            !rev.mistake_tags.contains(&MistakeTag::MissedKeyBridge),
+            "Must NOT flag MissedKeyBridge on 4-chain All Clear: {:?}",
+            rev
+        );
+        assert!(rev.feedback.contains("ALL CLEAR") && rev.feedback.contains("4-chain"));
     }
 }

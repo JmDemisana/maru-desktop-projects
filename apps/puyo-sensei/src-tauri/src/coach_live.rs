@@ -274,11 +274,13 @@ fn build_checklist(
     board: &Board,
     stage_id: &str,
     pot_chains: u32,
+    max_chain_fired: u32,
     moves_played: usize,
     total_chigiri: usize,
     max_stall_cleared: u32,
     tactical_wins: u32,
 ) -> Vec<ChecklistStep> {
+    let best_chain = pot_chains.max(max_chain_fired);
     let gtr = assess_gtr(board);
     let hook = gtr.hook_color;
     let trig = gtr.trigger_color;
@@ -323,9 +325,9 @@ fn build_checklist(
             ]
         }
         "live_transition" => {
-            let s1 = gtr.cushion_ready;
-            let s2 = gtr.transition_key_placed;
-            let s3 = pot_chains >= 4 && s2;
+            let s1 = gtr.cushion_ready || max_chain_fired >= 4;
+            let s2 = gtr.transition_key_placed || max_chain_fired >= 4;
+            let s3 = best_chain >= 4 && s2;
             let trig_lbl = if trig != EMPTY { color_name(trig) } else { "Trigger" };
             let cush_lbl = if gtr.cushion_color != EMPTY {
                 color_name(gtr.cushion_color)
@@ -344,7 +346,7 @@ fn build_checklist(
                     active: s1 && !s2,
                 },
                 ChecklistStep {
-                    label: format!("Confirm 4+ Chain Ready (Now: {} ch)", pot_chains),
+                    label: format!("Reach or fire 4+ Chain (Best: {} ch)", best_chain),
                     done: s3,
                     active: s1 && s2 && !s3,
                 },
@@ -358,11 +360,11 @@ fn build_checklist(
                 .map(|k| format!("{} (stays suspended!)", color_name(k.color)))
                 .unwrap_or_else(|| "Missing Bridge Color".to_string());
             let s1 = moves_played >= 1;
-            let s2 = pot_chains >= 4;
+            let s2 = best_chain >= 4;
             vec![
                 ChecklistStep {
                     label: "Keep tail safe: toss non-key colors to Cols 4-6".to_string(),
-                    done: s1 && pot_chains >= 1,
+                    done: s1 && (best_chain >= 1 || s2),
                     active: !s1,
                 },
                 ChecklistStep {
@@ -371,7 +373,7 @@ fn build_checklist(
                     active: !s2,
                 },
                 ChecklistStep {
-                    label: format!("Reach 4+ Chain Ready without popping early ({}/4)", pot_chains),
+                    label: format!("Reach or fire a 4+ Chain ({}/4)", best_chain.min(4)),
                     done: s2,
                     active: false,
                 },
@@ -381,9 +383,9 @@ fn build_checklist(
             let cush = gtr.cushion_color;
             let cush_lbl = if cush != EMPTY { color_name(cush) } else { "Old Trigger" };
             let (new_trig, key_trapped) = inspect_extension_progress(board, cush);
-            let s1 = new_trig != EMPTY || pot_chains >= 5;
-            let s2 = key_trapped || pot_chains >= 5;
-            let s3 = pot_chains >= 5;
+            let s1 = new_trig != EMPTY || best_chain >= 5;
+            let s2 = key_trapped || best_chain >= 5;
+            let s3 = best_chain >= 5;
             let new_lbl = if new_trig != EMPTY { color_name(new_trig) } else { "New Trigger" };
             vec![
                 ChecklistStep {
@@ -397,7 +399,7 @@ fn build_checklist(
                     active: s1 && !s2,
                 },
                 ChecklistStep {
-                    label: format!("Complete 3 {} -> Reach 5+ Chain Ready ({}/5 ch)", new_lbl, pot_chains.min(5)),
+                    label: format!("Complete 3 {} -> Reach or fire 5+ Chain ({}/5 ch)", new_lbl, best_chain.min(5)),
                     done: s3,
                     active: s1 && s2 && !s3,
                 },
@@ -407,9 +409,9 @@ fn build_checklist(
             let diag = diagnose_board(board, 0);
             let tail_color = board.get(4, 0);
             let tail_lbl = if tail_color != EMPTY { color_name(tail_color) } else { "Tail Color" };
-            let s1 = gtr.core_matches >= 6 && !gtr.trigger_buried;
-            let s2 = pot_chains >= 4;
-            let s3 = pot_chains >= 4 && diag.tail_density >= 2;
+            let s1 = (gtr.core_matches >= 6 && !gtr.trigger_buried) || max_chain_fired >= 4;
+            let s2 = best_chain >= 4;
+            let s3 = (pot_chains >= 4 && diag.tail_density >= 2) || max_chain_fired >= 4;
             vec![
                 ChecklistStep {
                     label: "Keep Left GTR safe & do NOT touch the 3-group on Cols 5-6!".to_string(),
@@ -422,7 +424,7 @@ fn build_checklist(
                     active: s1 && !s2,
                 },
                 ChecklistStep {
-                    label: format!("Upgrade GTR from 3-ch to 4+ Chain via the Tail ({}/4 ch)", pot_chains.min(4)),
+                    label: format!("Upgrade GTR from 3-ch to 4+ Chain via the Tail ({}/4 ch)", best_chain.min(4)),
                     done: s3,
                     active: s1 && !s3,
                 },
@@ -456,7 +458,7 @@ fn build_checklist(
             let col3_h = board.col_height(2);
             let s1 = clean_drops >= 4;
             let s2 = moves_played >= 4 && col3_h <= 5;
-            let s3 = pot_chains >= 3;
+            let s3 = best_chain >= 3;
             vec![
                 ChecklistStep {
                     label: format!(
@@ -475,7 +477,7 @@ fn build_checklist(
                     active: col3_h > 5,
                 },
                 ChecklistStep {
-                    label: format!("Build 3+ Chain Ready board ({}/3 ch)", pot_chains.min(3)),
+                    label: format!("Build or fire 3+ Chain ({}/3 ch)", best_chain.min(3)),
                     done: s3,
                     active: s1 && !s3,
                 },
@@ -539,15 +541,18 @@ pub fn compute_live_turn_guidance(
     total_chigiri: usize,
     max_stall_cleared: u32,
     tactical_wins: u32,
+    max_chain_fired: u32,
     elapsed_secs: u32,
 ) -> LiveTurnGuidance {
     let diag = diagnose_board(board, elapsed_secs);
     let gtr = assess_gtr(board);
     let pot_chains = diag.best_trigger.as_ref().map(|t| t.chains).unwrap_or(0);
+    let best_chain = pot_chains.max(max_chain_fired);
     let checklist = build_checklist(
         board,
         stage_id,
         pot_chains,
+        max_chain_fired,
         moves_played,
         total_chigiri,
         max_stall_cleared,
@@ -558,18 +563,18 @@ pub fn compute_live_turn_guidance(
     let (progress_pct, progress_label, stage_cleared, clear_message) = match stage_id {
         "live_plan_ahead" => {
             let clean_drops = moves_played.saturating_sub(total_chigiri);
-            let chain_part = (pot_chains.min(3) * 20) as u8;
+            let chain_part = (best_chain.min(3) * 20) as u8;
             let clean_part = (clean_drops.min(4) * 10) as u8;
             let pct = (chain_part + clean_part).min(100);
-            let cleared = pot_chains >= 3 && clean_drops >= 4 && !board.is_topped_out();
+            let cleared = best_chain >= 3 && clean_drops >= 4 && !board.is_topped_out();
             let label = format!(
-                "Chain Ready: {}/3 · Clean Drops: {}/4",
-                pot_chains,
+                "Chain: {}/3 · Clean Drops: {}/4",
+                best_chain.min(3),
                 clean_drops.min(4)
             );
             let msg = format!(
-                "Awesome planning! You read NEXT cleanly ({} no-split drops) and set up a {}-chain ready board!",
-                clean_drops, pot_chains
+                "Awesome planning! You read NEXT cleanly ({} no-split drops) and hit a {}-chain!",
+                clean_drops, best_chain
             );
             (if cleared { 100 } else { pct }, label, cleared, msg)
         }
@@ -592,27 +597,38 @@ pub fn compute_live_turn_guidance(
             if gtr.transition_key_placed {
                 pct = 85;
             }
-            let cleared = gtr.transition_key_placed && pot_chains >= 4 && !gtr.col3_choked;
+            let cleared = ((gtr.transition_key_placed && pot_chains >= 4 && !gtr.col3_choked)
+                || max_chain_fired >= 4)
+                && !board.is_topped_out();
             if cleared {
                 pct = 100;
             }
-            let label = if gtr.transition_key_placed {
+            let label = if cleared {
+                format!("Transition Cleared! ({}-ch)", best_chain)
+            } else if gtr.transition_key_placed {
                 format!("Transition Linked! ({}-ch)", pot_chains)
             } else if gtr.cushion_ready {
                 format!("Cushion Set! Need {} on Col 1", color_name(gtr.trigger_color))
             } else {
                 "Lay Row 4 Cushion (3rd Color)".to_string()
             };
-            let msg = format!(
-                "Silky corner turn! Clearing your {} Zabuton now drops {} straight into GTR for a {}-chain!",
-                color_name(gtr.cushion_color),
-                color_name(gtr.trigger_color),
-                pot_chains
-            );
+            let msg = if max_chain_fired >= 4 {
+                format!(
+                    "Silky corner turn! You linked and fired a full {}-chain through your GTR transition!",
+                    max_chain_fired
+                )
+            } else {
+                format!(
+                    "Silky corner turn! Clearing your {} Zabuton now drops {} straight into GTR for a {}-chain!",
+                    color_name(gtr.cushion_color),
+                    color_name(gtr.trigger_color),
+                    pot_chains
+                )
+            };
             (pct, label, cleared, msg)
         }
         "live_key_puyo" => {
-            let cleared = pot_chains >= 4 && !board.is_topped_out();
+            let cleared = best_chain >= 4 && !board.is_topped_out();
             let pct = if cleared {
                 100
             } else if !diag.key_opportunities.is_empty() {
@@ -620,22 +636,31 @@ pub fn compute_live_turn_guidance(
             } else {
                 30
             };
-            let label = if cleared {
+            let label = if max_chain_fired >= 4 {
+                format!("Key Fired! ({}-Chain!!)", max_chain_fired)
+            } else if cleared {
                 format!("Key Linked! ({}-ch Ready)", pot_chains)
             } else if let Some(k) = diag.key_opportunities.first() {
                 format!("Waiting for Key Color: {}", color_name(k.color))
             } else {
-                format!("Chain Ready: {}/4", pot_chains)
+                format!("Chain: {}/4", best_chain)
             };
-            let msg = format!(
-                "Boom! You stayed patient through random off-colors and dropped the floating key to unlock a {}-chain!",
-                pot_chains
-            );
+            let msg = if max_chain_fired >= 4 {
+                format!(
+                    "Boom!! You bridged the suspended key and fired a real {}-chain!!",
+                    max_chain_fired
+                )
+            } else {
+                format!(
+                    "Boom! You stayed patient through off-colors and dropped the floating key to unlock a {}-chain!",
+                    pot_chains
+                )
+            };
             (pct, label, cleared, msg)
         }
         "live_extension" => {
             let (new_trig, key_trapped) = inspect_extension_progress(board, gtr.cushion_color);
-            let cleared = pot_chains >= 5 && !board.is_topped_out();
+            let cleared = best_chain >= 5 && !board.is_topped_out();
             let pct = if cleared {
                 100
             } else if key_trapped {
@@ -646,20 +671,21 @@ pub fn compute_live_turn_guidance(
                 20
             };
             let label = if cleared {
-                format!("Extended to {}-Chain!", pot_chains)
+                format!("Extended to {}-Chain!", best_chain)
             } else if key_trapped {
                 format!("Key Trapped! Add {} to hit 5-ch!", color_name(new_trig))
             } else {
-                format!("Chain: {}/5 (Convert Row 4 Trigger!)", pot_chains)
+                format!("Chain: {}/5 (Convert Row 4 Trigger!)", best_chain)
             };
             let msg = format!(
                 "Real Trigger Conversion!! You wrapped your former trigger into a new suspended key beneath a brand-new trigger for a {}-chain!",
-                pot_chains
+                best_chain
             );
             (pct, label, cleared, msg)
         }
         "live_tail_extension" => {
-            let cleared = pot_chains >= 4 && !gtr.trigger_buried && !board.is_topped_out();
+            let cleared = ((pot_chains >= 4 && !gtr.trigger_buried) || max_chain_fired >= 4)
+                && !board.is_topped_out();
             let pct = if cleared {
                 100
             } else if pot_chains >= 3 {
@@ -668,13 +694,13 @@ pub fn compute_live_turn_guidance(
                 20
             };
             let label = if cleared {
-                format!("Tail Linked! ({}-ch Ready)", pot_chains)
+                format!("Tail Linked! ({}-ch)", best_chain)
             } else {
-                format!("GTR 3-ch -> Add Back-End Key ({}/4)", pot_chains)
+                format!("GTR 3-ch -> Add Back-End Key ({}/4)", best_chain)
             };
             let msg = format!(
                 "Awesome Rensa Bi! That suspended back-end key turned your right side into a real {}-chain!",
-                pot_chains
+                best_chain
             );
             (pct, label, cleared, msg)
         }
@@ -1469,6 +1495,7 @@ mod tests {
             0,
             0,
             0,
+            0,
         );
         assert!(g.throw_to_side);
         assert_eq!(g.checklist.len(), 3);
@@ -1494,6 +1521,7 @@ mod tests {
             None,
             "live_extension",
             CoachGoal::Transition,
+            0,
             0,
             0,
             0,
@@ -1526,9 +1554,33 @@ mod tests {
             0,
             0,
             0,
+            0,
         );
         assert!(g.stage_cleared, "Stage 1 should recover and clear once 4 clean drops + 3-chain are met");
         assert!(g.action_badge.contains("BLUE"), "Expected shared NEXT Blue callout: {:?}", g);
+    }
+
+    #[test]
+    fn test_stage4_clears_when_player_fires_4chain_all_clear() {
+        // Empty board right after firing a 4-chain All Clear!
+        let g = compute_live_turn_guidance(
+            &Board::new(),
+            &Board::new(),
+            Pair::new(RED, YELLOW),
+            Some(Pair::new(GREEN, GREEN)),
+            None,
+            "live_key_puyo",
+            CoachGoal::KeyPuyo,
+            0,
+            4,
+            0,
+            0,
+            0,
+            4,
+            0,
+        );
+        assert!(g.stage_cleared, "Stage 4 must clear when player fires a 4-chain All Clear: {:?}", g);
+        assert_eq!(g.stage_progress_pct, 100);
     }
 
     #[test]

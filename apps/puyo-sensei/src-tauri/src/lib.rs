@@ -93,6 +93,7 @@ fn get_live_turn_guidance(
     total_chigiri: usize,
     max_stall_cleared: u32,
     tactical_wins: u32,
+    max_chain_fired: u32,
     elapsed_secs: u32,
 ) -> LiveTurnGuidance {
     let b = Board::from_vec(&board_cells);
@@ -110,6 +111,7 @@ fn get_live_turn_guidance(
         total_chigiri,
         max_stall_cleared,
         tactical_wins,
+        max_chain_fired,
         elapsed_secs,
     )
 }

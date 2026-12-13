@@ -861,6 +861,7 @@ async function refreshDiagnosisAndGuidance() {
         totalChigiri: app.totalChigiri,
         maxStallCleared: app.maxStallCleared,
         tacticalWins: app.tacticalWins,
+        maxChainFired: app.maxSingleChain,
         elapsedSecs: app.elapsedSecs,
       });
 
