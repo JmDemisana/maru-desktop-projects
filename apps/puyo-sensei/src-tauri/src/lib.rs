@@ -1,5 +1,6 @@
 pub mod ai_opponent;
 pub mod board;
+pub mod coach_live;
 pub mod curriculum;
 pub mod evaluator;
 pub mod patterns;
@@ -13,6 +14,10 @@ use tauri::State;
 
 use crate::ai_opponent::{choose_ai_move, AiMoveDecision, AiStyle};
 use crate::board::{Board, ChainResult, Pair, Placement};
+use crate::coach_live::{
+    all_live_stages, compute_live_turn_guidance, create_live_stage_setup, LiveStageInfo,
+    LiveStageSetup, LiveTurnGuidance,
+};
 use crate::curriculum::{
     all_curated_drills, all_skill_tracks, check_drill_outcome, DrillCheckResult, DrillSpec,
     SkillTrack,
@@ -36,6 +41,7 @@ pub struct BootstrapPayload {
     pub recommended_skill: String,
     pub tracks: Vec<SkillTrack>,
     pub drills: Vec<DrillSpec>,
+    pub live_stages: Vec<LiveStageInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,7 +69,62 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         recommended_skill: rec,
         tracks: all_skill_tracks(),
         drills: all_curated_drills(),
+        live_stages: all_live_stages(),
     }
+}
+
+#[tauri::command]
+fn start_live_stage(stage_id: String, seed: u64) -> LiveStageSetup {
+    create_live_stage_setup(&stage_id, seed)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn get_live_turn_guidance(
+    board_cells: Vec<u8>,
+    opponent_cells: Vec<u8>,
+    active: Pair,
+    next1: Option<Pair>,
+    next2: Option<Pair>,
+    stage_id: String,
+    goal: CoachGoal,
+    incoming_garbage: u32,
+    moves_played: usize,
+    total_chigiri: usize,
+    max_stall_cleared: u32,
+    tactical_wins: u32,
+    elapsed_secs: u32,
+) -> LiveTurnGuidance {
+    let b = Board::from_vec(&board_cells);
+    let opp = Board::from_vec(&opponent_cells);
+    compute_live_turn_guidance(
+        &b,
+        &opp,
+        active,
+        next1,
+        next2,
+        &stage_id,
+        goal,
+        incoming_garbage,
+        moves_played,
+        total_chigiri,
+        max_stall_cleared,
+        tactical_wins,
+        elapsed_secs,
+    )
+}
+
+#[tauri::command]
+fn mark_live_stage_cleared(
+    state: State<'_, AppState>,
+    stage_id: String,
+    skill_key: String,
+) -> Result<(UserProfile, String), String> {
+    let mut prof = state.profile.lock().unwrap();
+    prof.mark_drill_completed(&stage_id, &skill_key);
+    let _ = save_profile(&prof);
+    let rec = prof.recommended_skill();
+    Ok((prof.clone(), rec))
 }
 
 #[tauri::command]
@@ -339,6 +400,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
+            start_live_stage,
+            get_live_turn_guidance,
+            mark_live_stage_cleared,
             save_keybinds,
             apply_move_and_diagnose,
             diagnose_board_state,

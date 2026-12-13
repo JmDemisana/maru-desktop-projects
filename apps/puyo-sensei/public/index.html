@@ -7,424 +7,344 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Soft floating arcade background sparkles -->
-  <div class="bg-orbs" aria-hidden="true">
-    <span class="orb o1"></span>
-    <span class="orb o2"></span>
-    <span class="orb o3"></span>
-    <span class="orb o4"></span>
-  </div>
+  <!-- Fullscreen animated Puyo starscape canvas behind all game screens -->
+  <canvas id="bg-game-canvas"></canvas>
 
-  <div id="app-shell">
-    <!-- Top Arcade Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge" aria-hidden="true">
-          <span class="dot r"></span>
-          <span class="dot b"></span>
-          <span class="dot y"></span>
-          <span class="dot g"></span>
+  <div id="game-viewport">
+    <!-- ==================== SCREEN 1: ANIMATED TITLE SCREEN ==================== -->
+    <section class="screen active" id="screen-title">
+      <div class="title-center">
+        <div class="title-mascot" id="title-mascot"></div>
+        <div class="logo-lockup">
+          <div class="logo-kicker">PUYO PUYO TETRIS · LIVE RNG DOJO</div>
+          <h1 class="game-logo">PUYO SENSEI</h1>
+          <div class="rank-badge-title" id="title-rank-badge">★ Puyo Sprout · 0/6 Stages Cleared</div>
         </div>
-        <div>
-          <div class="brand-title">Puyo Sensei</div>
-          <div class="brand-sub">Arcade Chain Dojo</div>
+
+        <div class="arcade-menu">
+          <button class="menu-btn menu-primary" id="menu-stages-btn">
+            <span class="m-icon">▶</span>
+            <span class="m-text">
+              <strong>DOJO STAGES</strong>
+              <small>6 Live Random-RNG Training Stages</small>
+            </span>
+          </button>
+
+          <button class="menu-btn menu-mint" id="menu-freeplay-btn">
+            <span class="m-icon">✨</span>
+            <span class="m-text">
+              <strong>ENDLESS FREE PLAY</strong>
+              <small>Real RNG + Live Pre-Drop Coach</small>
+            </span>
+          </button>
+
+          <button class="menu-btn menu-coral" id="menu-vs-btn">
+            <span class="m-icon">⚔</span>
+            <span class="m-text">
+              <strong>VS RIVAL BATTLE</strong>
+              <small>Live Garbage, Stalls &amp; Counter vs Eat</small>
+            </span>
+          </button>
+
+          <div class="menu-row-split">
+            <button class="menu-btn menu-lav compact" id="menu-rematch-btn">
+              <span class="m-icon">💡</span>
+              <span class="m-text">
+                <strong>REMATCH LAB</strong>
+                <small id="title-rematch-sub">0 saved</small>
+              </span>
+            </button>
+
+            <button class="menu-btn menu-slate compact" id="menu-controls-btn">
+              <span class="m-icon">⚙</span>
+              <span class="m-text">
+                <strong>CONTROLS</strong>
+                <small id="title-preset-sub">Arrow Keys</small>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 2: 1-SCREEN STAGE SELECT ==================== -->
+    <section class="screen" id="screen-stages">
+      <div class="game-hud-bar">
+        <button class="hud-btn" id="stages-back-btn">◀ TITLE</button>
+        <div class="hud-center-title">
+          <span class="hud-kicker">100% REAL RANDOM RNG · ZERO SCRIPTED QUEUES</span>
+          <strong>SELECT DOJO STAGE</strong>
+        </div>
+        <div class="hud-right-group">
+          <div class="hud-rank-chip" id="stages-rank-chip">★ Puyo Sprout</div>
+          <button class="hud-btn" id="stages-controls-btn">⚙ CONTROLS</button>
         </div>
       </div>
 
-      <nav class="nav-tabs" role="tablist">
-        <button class="nav-tab active" data-view="hub">Home</button>
-        <button class="nav-tab" data-view="curriculum">Lessons</button>
-        <button class="nav-tab" data-view="arena" id="nav-practice-btn">Free Play</button>
-        <button class="nav-tab" data-view="sparring" id="nav-sparring-btn">VS Battle</button>
-        <button class="nav-tab" data-view="mistakes">
-          Rematch Lab
-          <span class="nav-pill" id="mistake-count-pill">0</span>
-        </button>
-        <button class="nav-tab" data-view="settings">Controls</button>
-      </nav>
+      <div class="stages-grid" id="live-stages-grid"></div>
+    </section>
 
-      <div class="topbar-meta">
-        <button class="pill-toggle" id="quick-harddrop-toggle" title="Toggle Space Hard Drop (PPT keeps this OFF by default)">
-          Hard Drop <strong id="quick-harddrop-label">OFF</strong>
-        </button>
-        <div class="rank-pill" id="topbar-rank-pill" title="Your dojo rank climbs as you clear lessons and play clean games!">
-          <span class="rank-star">★</span>
-          <strong id="overall-mastery-val">Sprout</strong>
+    <!-- ==================== SCREEN 3: FULLSCREEN GAME ARENA ==================== -->
+    <section class="screen" id="screen-arena">
+      <!-- Sleek Arcade Top HUD -->
+      <div class="game-hud-bar">
+        <div class="hud-left-group">
+          <button class="hud-btn" id="arena-back-btn">◀ MENU</button>
+          <div class="hud-stage-pill" id="arena-mode-badge">STAGE 2 · BUILD GTR LIVE</div>
+        </div>
+
+        <!-- Live Mission Progress Bar -->
+        <div class="hud-mission-meter" id="hud-mission-meter">
+          <div class="meter-top">
+            <span id="hud-progress-label">GTR Core: 0 / 7</span>
+            <strong id="hud-progress-pct">0%</strong>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill" id="hud-progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="hud-right-group">
+          <button class="hud-chip-btn active" id="toggle-auto-ghost" title="Automatically highlight Coach's suggested spot on the board">
+            Ghost: <strong id="lbl-auto-ghost">ON</strong>
+          </button>
+          <button class="hud-chip-btn active" id="toggle-gtr-guide" title="Show soft GTR silhouette guide">
+            GTR Guide
+          </button>
+          <button class="hud-chip-btn" id="toggle-hard-drop" title="Toggle Space Hard Drop (PPT keeps OFF by default)">
+            Hard Drop: <strong id="lbl-hard-drop">OFF</strong>
+          </button>
+          <button class="hud-btn" id="arena-controls-btn" title="Controls & Settings [Esc]">⚙</button>
         </div>
       </div>
-    </header>
 
-    <!-- Main Workspace -->
-    <main class="workspace">
-      <!-- VIEW 1: HOME DOJO HUB -->
-      <section class="view active" id="view-hub">
-        <div class="hub-hero">
-          <div class="hero-mascot-col">
-            <div class="mascot-stage" id="hub-mascot-stage"></div>
-            <div class="rank-ribbon" id="hub-rank-ribbon">Chain Apprentice · 20%</div>
+      <!-- Main Game Stage (Centered Full-Height Cabinets + Live Coach HUD) -->
+      <div class="arena-stage" id="arena-stage">
+        <!-- PLAYER CABINET -->
+        <div class="cabinet-group" id="player-cabinet-group">
+          <div class="cabinet-marquee">
+            <span class="marquee-tag">YOU</span>
+            <div class="nuisance-tray" id="player-nuisance-tray"></div>
           </div>
 
-          <div class="hero-copy">
-            <div class="speech-tag" id="hub-speech-tag">PUYO COACH SAYS</div>
-            <h1 id="hub-rec-title">Let's sharpen your Planning Ahead!</h1>
-            <p id="hub-rec-desc">
-              Ready to pop some real chains? Jump into your next quick bite-sized challenge, or play a chill Free Play run while I cheer you on!
-            </p>
-            <div class="hero-actions">
-              <button class="btn btn-primary btn-lg" id="hub-start-rec-btn">▶ Play Next Lesson</button>
-              <button class="btn btn-mint btn-lg" id="hub-start-practice-btn">✨ Free Play</button>
-              <button class="btn btn-coral btn-lg" id="hub-start-sparring-btn">⚔ VS Battle</button>
+          <div class="cabinet-body" id="playfield-frame">
+            <div class="canvas-wrap" id="player-canvas-wrap">
+              <canvas id="player-canvas" width="288" height="624"></canvas>
+              <div class="chain-callout" id="player-chain-callout"></div>
+
+              <!-- In-Game Stage Clear / Top-Out Overlay -->
+              <div class="board-overlay-banner hidden" id="board-status-banner">
+                <div class="banner-mascot" id="banner-mascot"></div>
+                <div class="banner-title" id="banner-title">STAGE CLEAR!</div>
+                <div class="banner-desc" id="banner-desc"></div>
+                <div class="banner-actions" id="banner-actions"></div>
+              </div>
+            </div>
+
+            <!-- Attached Cabinet Side Pod: NEXT / LEDs / Arcade Actions -->
+            <div class="cabinet-pod">
+              <div class="next-tube">
+                <div class="pod-label">NEXT</div>
+                <canvas id="next1-canvas" width="60" height="98"></canvas>
+                <div class="pod-label dim">THEN</div>
+                <canvas id="next2-canvas" width="46" height="76"></canvas>
+              </div>
+
+              <div class="led-stack">
+                <div class="led-box led-gold">
+                  <span>CHAIN</span>
+                  <strong id="tele-potential">0</strong>
+                </div>
+                <div class="led-box led-pink">
+                  <span>FIRE</span>
+                  <strong id="tele-trigger">--</strong>
+                </div>
+                <div class="led-box led-sky">
+                  <span>SCORE</span>
+                  <strong id="tele-score">0</strong>
+                </div>
+              </div>
+
+              <div class="pod-buttons">
+                <button class="pod-btn pb-gold" id="btn-hint" title="Show sparkling ghost hint">💡 Hint</button>
+                <button class="pod-btn pb-sky" id="btn-preview-chain" title="Watch live chain pop [Tab]">▶ Pop [Tab]</button>
+                <button class="pod-btn pb-slate" id="btn-undo" title="Rewind 1 drop [U]">↩ Undo [U]</button>
+                <button class="pod-btn pb-coral hidden" id="btn-analyze-tactics" title="Freeze time: Counter or Eat?">⚡ Counter?</button>
+                <button class="pod-btn pb-dark" id="btn-restart" title="Fresh random RNG">↻ New RNG</button>
+              </div>
             </div>
           </div>
 
-          <div class="hero-trophies">
-            <div class="trophy-card c-gold">
-              <span class="trophy-icon">★</span>
-              <strong id="stat-drills-done">0 / 18</strong>
-              <span>Stars Cleared</span>
-            </div>
-            <div class="trophy-card c-pink">
-              <span class="trophy-icon">🔥</span>
-              <strong id="stat-best-chain">0 ch</strong>
-              <span>Biggest Chain</span>
-            </div>
-            <div class="trophy-card c-sky">
-              <span class="trophy-icon">🎯</span>
-              <strong id="stat-moves-coached">0</strong>
-              <span>Drops Coached</span>
-            </div>
-            <div class="trophy-card c-lav">
-              <span class="trophy-icon">💡</span>
-              <strong id="stat-open-mistakes">0</strong>
-              <span>Rematches Ready</span>
-            </div>
-          </div>
+          <div class="arcade-key-footer" id="arena-key-strip"></div>
         </div>
 
-        <div class="section-header">
-          <h2>Choose a Dojo World</h2>
-          <span class="muted">Pick any skill to jump straight into visual puzzles</span>
-        </div>
-        <div class="skill-grid" id="hub-skill-grid"></div>
-      </section>
-
-      <!-- VIEW 2: LESSONS (CURRICULUM) -->
-      <section class="view" id="view-curriculum">
-        <div class="curriculum-layout">
-          <aside class="track-sidebar" id="curriculum-track-list"></aside>
-          <div class="track-detail">
-            <div class="track-header-card" id="curr-track-banner">
-              <div>
-                <div class="speech-tag" id="curr-track-eyebrow">DOJO WORLD</div>
-                <h2 id="curr-track-title">Planning Ahead</h2>
-                <p id="curr-track-sub" class="muted"></p>
-              </div>
-              <div class="track-mastery-box">
-                <span class="muted">World Stars</span>
-                <strong id="curr-track-mastery">0 / 3 ★</strong>
-              </div>
-            </div>
-
-            <div class="concept-card">
-              <div class="concept-title">Quick Secrets to Remember</div>
-              <ul class="concept-list" id="curr-concept-list"></ul>
-            </div>
-
-            <div class="section-header">
-              <h3>Playable Challenges</h3>
-              <span class="muted">Any smart placement that solves the goal wins!</span>
-            </div>
-            <div class="drill-cards" id="curr-drill-cards"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 3: PLAY ARENA -->
-      <section class="view" id="view-arena">
-        <div class="arena-grid" id="arena-grid">
-          <!-- Left: Player Playfield -->
-          <div class="board-column">
-            <div class="board-top-bar">
-              <div class="mode-badge" id="arena-mode-badge">FREE PLAY</div>
-              <div class="nuisance-tray" id="player-nuisance-tray" title="Incoming garbage puyos (1 row = 6, 1 Rock = 30)"></div>
-            </div>
-
-            <div class="playfield-frame" id="playfield-frame">
-              <div class="canvas-wrap" id="player-canvas-wrap">
-                <canvas id="player-canvas" width="288" height="624"></canvas>
-                <div class="chain-callout" id="player-chain-callout"></div>
-                <div class="board-overlay-banner hidden" id="board-status-banner">
-                  <div class="banner-mascot" id="banner-mascot"></div>
-                  <div class="banner-title" id="banner-title">Awesome Clear!</div>
-                  <div class="banner-desc" id="banner-desc"></div>
-                  <div class="banner-actions" id="banner-actions"></div>
-                </div>
-              </div>
-
-              <!-- Next Queue + Fun Chips + Quick Buttons -->
-              <div class="side-rail">
-                <div class="next-box">
-                  <div class="rail-label">NEXT</div>
-                  <canvas id="next1-canvas" width="60" height="100"></canvas>
-                  <div class="rail-label sub">THEN</div>
-                  <canvas id="next2-canvas" width="48" height="80"></canvas>
-                </div>
-
-                <div class="arcade-chips">
-                  <div class="chip-box chip-chain">
-                    <span>Chain Ready</span>
-                    <strong id="tele-potential">0 ch</strong>
-                  </div>
-                  <div class="chip-box chip-trigger">
-                    <span>Fire Spot</span>
-                    <strong id="tele-trigger">None</strong>
-                  </div>
-                  <div class="chip-box chip-gtr">
-                    <span>GTR Build</span>
-                    <strong id="tele-gtr">0 / 7</strong>
-                  </div>
-                  <div class="chip-box chip-score">
-                    <span>Score</span>
-                    <strong id="tele-score">0</strong>
-                  </div>
-                  <div class="hidden">
-                    <strong id="tele-chigiri">0</strong>
-                    <strong id="tele-margin">70 pt</strong>
-                  </div>
-                </div>
-
-                <div class="rail-buttons">
-                  <button class="btn btn-sm btn-gold" id="btn-hint" title="Peek at a sparkling ghost hint on the board">
-                    💡 Show Hint
-                  </button>
-                  <button class="btn btn-sm btn-sky" id="btn-preview-chain" title="Watch your chain pop in slow motion [Tab]">
-                    ▶ Test Pop [Tab]
-                  </button>
-                  <button class="btn btn-sm btn-secondary" id="btn-undo" title="Step back one move [U]">
-                    ↩ Undo [U]
-                  </button>
-                  <button class="btn btn-sm btn-coral hidden" id="btn-analyze-tactics" title="Freeze and ask Coach: Counter or Accept?">
-                    ⚡ Counter or Eat?
-                  </button>
-                  <button class="btn btn-sm btn-ghost" id="btn-restart">
-                    ↻ Restart
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="key-strip" id="arena-key-strip"></div>
+        <!-- RIVAL CABINET (Only in VS Battle / Stage 6) -->
+        <div class="cabinet-group rival-group hidden" id="opponent-column">
+          <div class="cabinet-marquee">
+            <span class="marquee-tag opp" id="opp-title-badge">RIVAL</span>
+            <div class="nuisance-tray" id="opp-nuisance-tray"></div>
           </div>
 
-          <!-- Center: Rival Board (VS Battle / Counter Drills) -->
-          <div class="opponent-column hidden" id="opponent-column">
-            <div class="board-top-bar">
-              <div class="mode-badge opp" id="opp-title-badge">RIVAL</div>
-              <div class="nuisance-tray" id="opp-nuisance-tray"></div>
-            </div>
-            <div class="opp-frame">
-              <canvas id="opponent-canvas" width="216" height="468"></canvas>
-              <div class="opp-footer">
-                <div class="opp-intent" id="opp-intent-text">Watching your stack...</div>
-                <div class="opp-threat" id="opp-threat-text">Ready: 0 ch</div>
-              </div>
+          <div class="cabinet-body rival-body">
+            <canvas id="opponent-canvas" width="216" height="468"></canvas>
+            <div class="rival-meta">
+              <div class="opp-intent" id="opp-intent-text">Stacking up...</div>
+              <div class="opp-threat" id="opp-threat-text">Ready: 0 ch</div>
               <div class="sparring-controls hidden" id="sparring-controls">
-                <label class="inline-select">
-                  <span>Rival Style</span>
-                  <select id="ai-style-select">
-                    <option value="beginner">Chill Beginner</option>
-                    <option value="harasser" selected>Cheeky Harasser (2 Chain Pokes)</option>
-                    <option value="gtr_builder">GTR Builder</option>
-                    <option value="midgame_tactician">Dojo Master</option>
-                  </select>
-                </label>
-                <button class="btn btn-sm btn-secondary" id="btn-pause-match">⏸ Pause</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right: Friendly Visual Novel Coach Companion -->
-          <aside class="coach-panel">
-            <!-- Mascot Speech Bubble Card -->
-            <div class="vn-coach-card" id="move-review-card">
-              <div class="vn-header">
-                <div class="vn-avatar" id="arena-mascot-avatar"></div>
-                <div class="vn-head-meta">
-                  <div class="card-row-between">
-                    <span class="vn-name">Puyo Coach</span>
-                    <span class="grade-pill neutral" id="review-grade-pill">READY!</span>
-                  </div>
-                  <div class="tag-row" id="review-tags-row"></div>
-                </div>
-              </div>
-              <div class="vn-bubble">
-                <p id="review-feedback" class="coach-text">
-                  Drop your first pair whenever you're ready! Keep an eye on NEXT and THEN!
-                </p>
-              </div>
-              <div class="review-actions hidden" id="review-actions">
-                <button class="btn btn-xs btn-gold" id="btn-show-better">✨ Peek Better Spot</button>
-                <button class="btn btn-xs btn-secondary" id="btn-rewind-2">↩ Rewind 2 Moves</button>
-              </div>
-            </div>
-
-            <!-- Goal / Mission Card -->
-            <div class="coach-card mission-card" id="coach-header-card">
-              <div class="card-row-between">
-                <div class="speech-tag" id="coach-card-eyebrow">CURRENT MISSION</div>
-                <select id="practice-goal-select" class="compact-select" title="Pick what Coach helps you practice">
-                  <option value="balanced_gtr">Goal: Fun GTR Building</option>
-                  <option value="plan_ahead">Goal: Smooth Next Queue</option>
-                  <option value="transition">Goal: 2nd Floor Corner Turn</option>
-                  <option value="key_puyo">Goal: Sneaky Key Puyos</option>
-                  <option value="stall_harass">Goal: Quick 2 Chain Stalls</option>
+                <select id="ai-style-select" class="hud-select">
+                  <option value="beginner">Chill Rival</option>
+                  <option value="harasser" selected>Harasser (2-Ch Pokes)</option>
+                  <option value="gtr_builder">GTR Builder</option>
+                  <option value="midgame_tactician">Dojo Master</option>
                 </select>
-              </div>
-              <h3 id="coach-title">Free Play Dojo</h3>
-              <p id="coach-objective" class="coach-text">
-                Stack naturally and have fun! I will gently tip you off if your trigger gets buried or a sneaky Key Puyo appears.
-              </p>
-              <div class="coach-why hidden" id="coach-why-box"></div>
-              <div class="coach-hint-box hidden" id="coach-hint-box"></div>
-            </div>
-
-            <!-- Compact Live Tips + Visual Aids -->
-            <div class="coach-card tips-card">
-              <div class="card-row-between">
-                <span class="speech-tag">LIVE BOARD SPARKLES</span>
-                <span class="danger-pill safe" id="diag-danger-pill">CHILL</span>
-              </div>
-              <div class="diag-list" id="diag-tips-list">
-                <div class="diag-item">Board is fresh and clean!</div>
-              </div>
-              <div class="overlay-toggles">
-                <label class="mini-check">
-                  <input type="checkbox" id="chk-gtr-overlay" checked />
-                  <span>GTR Glow Guide</span>
-                </label>
-                <label class="mini-check">
-                  <input type="checkbox" id="chk-key-badges" checked />
-                  <span>Key &amp; Fire Stars</span>
-                </label>
-                <label class="mini-check">
-                  <input type="checkbox" id="chk-colorblind" />
-                  <span>Colorblind Shapes</span>
-                </label>
+                <button class="pod-btn pb-slate" id="btn-pause-match">⏸ Pause</button>
               </div>
             </div>
-          </aside>
-        </div>
-      </section>
-
-      <!-- VIEW 4: REMATCH LAB (MISTAKE REPLAY) -->
-      <section class="view" id="view-mistakes">
-        <div class="section-header">
-          <div>
-            <h2>Rematch Lab</h2>
-            <p class="muted">
-              Every time you have a funny oopsie in Free Play or VS Battle, I save the board 2 moves earlier so you can come back and crush it!
-            </p>
           </div>
-          <button class="btn btn-mint" id="mistakes-go-practice">✨ Play Free Play</button>
         </div>
-        <div class="mistake-grid" id="mistake-lab-grid"></div>
-      </section>
 
-      <!-- VIEW 5: CONTROLS -->
-      <section class="view" id="view-settings">
-        <div class="settings-grid">
-          <div class="settings-card">
-            <div class="speech-tag">PICK YOUR STYLE</div>
-            <h2>Keyboard Controls</h2>
-            <p class="muted">
-              Tap Arrow Keys or ASD Keys for instant setup, or click any key button to remap it to whatever feels comfiest!
-            </p>
-            <div class="preset-row">
-              <button class="btn btn-primary" id="preset-arrows-btn">Arrow Keys Preset</button>
-              <button class="btn btn-secondary" id="preset-asd-btn">ASD Keys Preset</button>
-            </div>
-            <div class="keybind-list" id="keybind-list"></div>
-          </div>
+        <!-- LIVE IN-GAME COACH HUD (Visual Novel Game Portrait + Live Callout) -->
+        <aside class="coach-hud">
+          <!-- Live Pre-Drop Action Callout (Updates on EVERY random spawn!) -->
+          <div class="live-callout-box" id="live-callout-box">
+            <div class="action-banner tone-sky" id="live-action-badge">SEED YOUR GTR!</div>
 
-          <div class="settings-card">
-            <div class="speech-tag">PPT FEEL &amp; FUN</div>
-            <h2>Drop Speed &amp; Toybox</h2>
-
-            <div class="setting-toggle-row">
-              <div>
-                <strong>Space Hard Drop</strong>
-                <p class="muted small">
-                  Authentic Puyo Puyo Tetris keeps Hard Drop OFF by default so you don't accidentally slam pieces, though you can flip it ON anytime!
+            <div class="vn-row">
+              <div class="vn-portrait" id="arena-mascot-avatar"></div>
+              <div class="vn-speech">
+                <div class="vn-speaker">PUYO SENSEI</div>
+                <p id="live-coach-line">
+                  Fresh random RNG! Drop your first pair cleanly on Cols 1 &amp; 2, and any off-colors later go straight to the right!
                 </p>
               </div>
-              <label class="switch">
-                <input type="checkbox" id="set-hard-drop" />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="setting-slider-row">
-              <div class="card-row-between">
-                <strong>Left/Right Hold Delay (DAS)</strong>
-                <span id="val-das">145 ms</span>
-              </div>
-              <input type="range" id="set-das" min="60" max="260" step="5" value="145" />
-            </div>
-
-            <div class="setting-slider-row">
-              <div class="card-row-between">
-                <strong>Slide Speed (ARR)</strong>
-                <span id="val-arr">32 ms</span>
-              </div>
-              <input type="range" id="set-arr" min="0" max="80" step="4" value="32" />
-            </div>
-
-            <div class="setting-toggle-row">
-              <div>
-                <strong>Colorblind Shape Badges</strong>
-                <p class="muted small">Shows cute distinct symbols on every color for instant readability.</p>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="set-colorblind" />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="setting-toggle-row">
-              <div>
-                <strong>Bouncy Puyo Sound Effects</strong>
-                <p class="muted small">Bubbly musical pops, rising chain chimes, and cheerful clear jingles.</p>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="set-sound" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="danger-zone">
-              <button class="btn btn-ghost" id="btn-reset-profile">Reset Dojo Progress</button>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
+
+          <!-- Compact Last Drop Grade Strip -->
+          <div class="grade-strip" id="grade-strip">
+            <div class="grade-strip-head">
+              <span class="grade-pill neutral" id="review-grade-pill">READY</span>
+              <div class="tag-row" id="review-tags-row"></div>
+            </div>
+            <p class="grade-note" id="review-feedback">
+              Every piece is real random RNG. Watch the callout above as each piece spawns!
+            </p>
+            <div class="review-actions hidden" id="review-actions">
+              <button class="pod-btn pb-gold xs" id="btn-show-better">✨ Peek Better Spot</button>
+              <button class="pod-btn pb-slate xs" id="btn-rewind-2">↩ Rewind 2</button>
+            </div>
+          </div>
+
+          <!-- Compact Goal Selector (Free Play / VS only) or Stage Objective -->
+          <div class="mission-strip">
+            <div class="mission-strip-head">
+              <span class="ms-label" id="coach-card-eyebrow">STAGE GOAL</span>
+              <select id="practice-goal-select" class="hud-select compact hidden">
+                <option value="balanced_gtr">Focus: GTR Building</option>
+                <option value="plan_ahead">Focus: Clean Next Queue</option>
+                <option value="transition">Focus: Corner Turns</option>
+                <option value="key_puyo">Focus: Key Puyos</option>
+                <option value="stall_harass">Focus: Side Stalls</option>
+              </select>
+            </div>
+            <div class="ms-text" id="coach-objective">
+              Build a real 7/7 GTR core from random RNG! Toss bad colors to Cols 4 to 6 until your hook &amp; trigger colors arrive.
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
   </div>
 
-  <!-- MODAL: COUNTER OR ACCEPT TACTICAL BUDDY -->
+  <!-- ==================== GAME OVERLAY: CONTROLS & RULES (Esc) ==================== -->
+  <div class="modal-backdrop hidden" id="modal-controls">
+    <div class="modal-panel controls-modal">
+      <div class="modal-header">
+        <div>
+          <div class="hud-kicker">GAME SETTINGS</div>
+          <h2>Controls &amp; Feel</h2>
+        </div>
+        <button class="hud-btn" id="controls-close-btn">✕ DONE</button>
+      </div>
+
+      <div class="controls-two-col">
+        <div>
+          <div class="preset-row">
+            <button class="pod-btn pb-sky" id="preset-arrows-btn">Arrow Keys Preset</button>
+            <button class="pod-btn pb-slate" id="preset-asd-btn">ASD Keys Preset</button>
+          </div>
+          <div class="keybind-list" id="keybind-list"></div>
+        </div>
+
+        <div class="toggles-col">
+          <div class="opt-row">
+            <div>
+              <strong>Space Hard Drop</strong>
+              <small>Off by default like Puyo Puyo Tetris; flip ON anytime for quick drops.</small>
+            </div>
+            <label class="switch"><input type="checkbox" id="set-hard-drop" /><span class="slider"></span></label>
+          </div>
+
+          <div class="opt-slider">
+            <div class="opt-slider-head"><strong>Left/Right Delay (DAS)</strong><span id="val-das">145 ms</span></div>
+            <input type="range" id="set-das" min="60" max="260" step="5" value="145" />
+          </div>
+
+          <div class="opt-slider">
+            <div class="opt-slider-head"><strong>Slide Speed (ARR)</strong><span id="val-arr">32 ms</span></div>
+            <input type="range" id="set-arr" min="0" max="80" step="4" value="32" />
+          </div>
+
+          <div class="opt-row">
+            <div><strong>Colorblind Symbols</strong><small>Crisp shapes inside every color.</small></div>
+            <label class="switch"><input type="checkbox" id="set-colorblind" /><span class="slider"></span></label>
+          </div>
+
+          <div class="opt-row">
+            <div><strong>Key &amp; Fire Sparkles</strong><small>Pulse target slots on board.</small></div>
+            <label class="switch"><input type="checkbox" id="set-key-badges" checked /><span class="slider"></span></label>
+          </div>
+
+          <div class="opt-row">
+            <div><strong>Arcade Sound FX</strong><small>Bubbly chain chimes &amp; plops.</small></div>
+            <label class="switch"><input type="checkbox" id="set-sound" checked /><span class="slider"></span></label>
+          </div>
+
+          <button class="hud-btn danger-btn" id="btn-reset-profile">Reset All Progress</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GAME OVERLAY: REMATCH LAB ==================== -->
+  <div class="modal-backdrop hidden" id="modal-rematch">
+    <div class="modal-panel rematch-modal">
+      <div class="modal-header">
+        <div>
+          <div class="hud-kicker">AUTO-CAPTURED FROM YOUR GAMES</div>
+          <h2>💡 Rematch Lab</h2>
+        </div>
+        <button class="hud-btn" id="rematch-close-btn">✕ CLOSE</button>
+      </div>
+      <div class="rematch-grid" id="mistake-lab-grid"></div>
+    </div>
+  </div>
+
+  <!-- ==================== GAME OVERLAY: TIME FREEZE COUNTER VS EAT ==================== -->
   <div class="modal-backdrop hidden" id="tactics-modal">
     <div class="modal-panel">
       <div class="modal-header">
         <div>
-          <div class="speech-tag">TIME FREEZE · COUNTER OR EAT?</div>
-          <h2 id="tactics-headline">Checking Your 4 Options...</h2>
+          <div class="hud-kicker">TIME FREEZE · COUNTER OR EAT?</div>
+          <h2 id="tactics-headline">Checking Your 4 Choices...</h2>
         </div>
-        <button class="btn btn-sm btn-ghost" id="tactics-close-btn">✕ Close</button>
+        <button class="hud-btn" id="tactics-close-btn">✕ RESUME</button>
       </div>
       <div class="tactics-summary-bar" id="tactics-summary-bar"></div>
-      <p class="coach-text" id="tactics-explanation"></p>
+      <p class="grade-note" id="tactics-explanation"></p>
       <div class="tactics-branches" id="tactics-branches"></div>
       <div class="modal-footer">
-        <button class="btn btn-primary" id="tactics-apply-ghost-btn">✨ Show Ghost &amp; Play!</button>
+        <button class="pod-btn pb-mint" id="tactics-apply-ghost-btn">✨ Show Ghost &amp; Play!</button>
       </div>
     </div>
   </div>

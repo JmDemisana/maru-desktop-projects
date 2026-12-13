@@ -358,6 +358,37 @@ export function renderBoard(canvas, state) {
     }
   }
 
+  // Live "TOSS TO RIGHT ->" safe dump-zone glow on Columns 4-6 when RNG gives off-colors!
+  if (state.throwToSide && !state.isOpponent) {
+    const lanePulse = 0.08 + 0.06 * Math.sin(nowMs * 0.006);
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 210, 63, ${lanePulse})`;
+    ctx.fillRect(3 * S, S, 3 * S, H - S);
+    ctx.strokeStyle = "rgba(255, 210, 63, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(3 * S, S);
+    ctx.lineTo(3 * S, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Floating ribbon label over Cols 4-6
+    ctx.fillStyle = "rgba(38, 26, 2, 0.82)";
+    ctx.beginPath();
+    ctx.roundRect(3 * S + 10, S + 8, 3 * S - 20, 24, 99);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 210, 63, 0.72)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#ffe68a";
+    ctx.font = `900 ${Math.round(S * 0.25)}px "Segoe UI Rounded", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TOSS RIGHT →", 4.5 * S, S + 20);
+    ctx.restore();
+  }
+
   // Soft grid dots
   ctx.fillStyle = "rgba(174, 185, 230, 0.12)";
   for (let x = 1; x < COLS; x++) {
@@ -728,4 +759,102 @@ export function computeGhostLanding(cells, col, rot) {
     return [col, Math.min(h0, GHOST_ROW), col - 1, Math.min(h1, GHOST_ROW)];
   }
   return null;
+}
+
+/**
+ * Full-screen animated arcade starscape + glossy floating Puyos behind the entire game!
+ */
+export class GameBackdropRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.stars = [];
+    this.floaters = [];
+    this.resize();
+    this.seedEntities();
+  }
+
+  resize() {
+    this.canvas.width = window.innerWidth;
+    this.canvas.height = window.innerHeight;
+  }
+
+  seedEntities() {
+    const W = this.canvas.width || 1280;
+    const H = this.canvas.height || 820;
+    this.stars = Array.from({ length: 58 }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: 1.2 + Math.random() * 2.4,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.002 + Math.random() * 0.004,
+    }));
+    this.floaters = Array.from({ length: 16 }, (_, i) => ({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      size: 34 + (i % 4) * 14,
+      color: (i % 4) + 1,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -14 - Math.random() * 20,
+      wobblePhase: Math.random() * Math.PI * 2,
+      alpha: 0.16 + (i % 3) * 0.06,
+    }));
+  }
+
+  render(nowMs, dtMs, isTitleScreen = false) {
+    const ctx = this.ctx;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const dt = dtMs / 1000;
+
+    // Deep starry twilight sky gradient
+    const g = ctx.createRadialGradient(W * 0.5, H * 0.22, 40, W * 0.5, H * 0.55, Math.max(W, H) * 0.82);
+    g.addColorStop(0, "#2d3478");
+    g.addColorStop(0.45, "#191e48");
+    g.addColorStop(1, "#0d1028");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle arcade horizon floor perspective lines on Title/Stage screens
+    ctx.save();
+    ctx.strokeStyle = "rgba(110, 150, 255, 0.09)";
+    ctx.lineWidth = 1;
+    const step = 64;
+    const offset = (nowMs * 0.015) % step;
+    for (let y = offset; y < H; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Twinkling stars
+    ctx.save();
+    for (const st of this.stars) {
+      const a = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(nowMs * st.speed + st.phase));
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "#fff5cc";
+      drawFourPointStar(ctx, st.x, st.y, st.r * 2.1);
+    }
+    ctx.restore();
+
+    // Gently rising bubbly glossy Puyos!
+    const alphaScale = isTitleScreen ? 1.45 : 0.65;
+    for (const fl of this.floaters) {
+      fl.x += (fl.vx + Math.sin(nowMs * 0.0012 + fl.wobblePhase) * 10) * dt;
+      fl.y += fl.vy * dt;
+      if (fl.y < -fl.size) {
+        fl.y = H + fl.size;
+        fl.x = Math.random() * W;
+      }
+      if (fl.x < -fl.size) fl.x = W + fl.size;
+      if (fl.x > W + fl.size) fl.x = -fl.size;
+
+      drawPuyoCell(ctx, fl.x, fl.y, fl.size, fl.color, {
+        alpha: Math.min(0.45, fl.alpha * alphaScale),
+        nowMs,
+      });
+    }
+  }
 }
