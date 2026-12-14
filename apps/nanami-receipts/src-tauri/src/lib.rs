@@ -55,6 +55,42 @@ fn save_png_export(filename: String, data_base64: String) -> Result<String, Stri
 }
 
 #[tauri::command]
+fn copy_png_to_clipboard(data_base64: String) -> Result<(), String> {
+    let clean_b64 = data_base64
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(&data_base64);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean_b64)
+        .map_err(|e| format!("Invalid PNG payload: {e}"))?;
+
+    let tmp_path = std::env::temp_dir().join("nanami_receipt_clipboard.png");
+    fs::write(&tmp_path, bytes)
+        .map_err(|e| format!("Failed to stage PNG for clipboard: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let escaped = tmp_path.to_string_lossy().replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+             $img = [System.Drawing.Image]::FromFile('{escaped}'); \
+             [System.Windows.Forms.Clipboard]::SetImage($img); \
+             $img.Dispose()"
+        );
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Failed to invoke clipboard helper: {e}"))?;
+        if !status.success() {
+            return Err("Windows clipboard helper failed to copy PNG.".to_string());
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn open_receipts_folder() -> Result<(), String> {
     let dir = default_store_dir();
     ensure_store_dir(&dir)?;
@@ -107,6 +143,7 @@ pub fn run() {
             save_receipt,
             delete_receipt,
             save_png_export,
+            copy_png_to_clipboard,
             open_receipts_folder,
             reveal_file
         ])
