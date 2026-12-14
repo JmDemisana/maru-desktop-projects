@@ -20,6 +20,7 @@ members = [
     "apps/dito-wireless/src-tauri",
     "apps/surveillance-hub/src-tauri",
     "apps/puyo-sensei/src-tauri",
+    "apps/nanami-receipts/src-tauri",
 ]
 
 [workspace.dependencies]

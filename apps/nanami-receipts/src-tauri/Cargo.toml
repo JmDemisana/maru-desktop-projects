@@ -1,0 +1,19 @@
+[package]
+name = "nanami-receipts"
+version = "1.0.0"
+description = "Nanami Receipts — lightweight printable POS slip library and live receipt generator"
+authors = ["Maru"]
+edition = "2021"
+
+[lib]
+name = "nanami_receipts_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"

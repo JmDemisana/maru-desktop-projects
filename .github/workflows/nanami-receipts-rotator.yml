@@ -1,0 +1,103 @@
+name: Nanami Receipts Rotator
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/nanami-receipts/**"
+      - ".github/workflows/nanami-receipts-rotator.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nanami-receipts-rotator
+  cancel-in-progress: false
+
+jobs:
+  windows-rotator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve Rotator version
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "apps/nanami-receipts/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $baseVer = $pkg.version
+          $rotatorVer = "$baseVer-rotator.$env:GITHUB_RUN_NUMBER"
+          "RECEIPTS_BASE_VERSION=$baseVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RECEIPTS_ROTATOR_VERSION=$rotatorVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Building Nanami Receipts $rotatorVer"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Run Rust unit tests
+        run: cargo test -p nanami-receipts
+
+      - name: Build Nanami Receipts Windows installer
+        working-directory: apps/nanami-receipts
+        run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
+
+      - name: Stage Rotator assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Missing NSIS setup EXE" }
+          $outName = "NanamiReceipts-rotator-x64-setup.exe"
+          Copy-Item $exe.FullName "out/$outName"
+          $exeHash = (Get-FileHash "out/$outName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  $outName" | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
+          $meta = [ordered]@{
+            version = $env:RECEIPTS_ROTATOR_VERSION
+            baseVersion = $env:RECEIPTS_BASE_VERSION
+            runNumber = [int]$env:GITHUB_RUN_NUMBER
+            commit = $env:GITHUB_SHA
+            sha256 = $exeHash
+            exeSize = (Get-Item "out/$outName").Length
+          }
+          $meta | ConvertTo-Json -Depth 4 | Set-Content -Path "out/update.json" -Encoding utf8
+
+      - name: Upload Rotator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nanami-receipts-rotator-${{ env.RECEIPTS_ROTATOR_VERSION }}
+          path: out/*
+          if-no-files-found: error
+
+      - name: Publish rolling Rotator prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nanami-receipts-rotator
+          target_commitish: ${{ github.sha }}
+          name: Nanami Receipts (${{ env.RECEIPTS_ROTATOR_VERSION }})
+          draft: false
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            out/NanamiReceipts-rotator-x64-setup.exe
+            out/SHA256SUMS.txt
+            out/update.json
+          body: |
+            Rolling Windows build for **Nanami Receipts** (`${{ env.RECEIPTS_ROTATOR_VERSION }}`).
+
+            Features:
+            - Same `dark_corporate` top ribbon layout as Dito Wireless Management (no sidebar)
+            - Live auto-sync folder (`%APPDATA%\NanamiReceipts\receipts`) so Nanami drops slips directly into the app
+            - Direct 1:1 US Letter left-half POS printing (`3.60"` slip + dashed scissor cut lines at `4.25"`) with zero Microsoft Word COM required
+            - High-DPI PNG export to Downloads, plain-text copy, and built-in MLBB Top Up / USB Audio / Diagnostic slip presets
