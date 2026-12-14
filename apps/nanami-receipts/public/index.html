@@ -284,6 +284,25 @@
   .icon-btn.danger:hover { border-color: var(--danger-border); color: var(--danger); }
   .icon-btn svg { width: 14px; height: 14px; fill: currentColor; }
 
+  .zoom-group {
+    display: inline-flex; align-items: center;
+    border: 1px solid var(--border-soft);
+    background: var(--panel-deep);
+  }
+  .zoom-btn {
+    height: 30px; min-width: 28px; padding: 0 7px;
+    background: transparent; border: none; color: var(--text-muted);
+    font-size: 12px; font-weight: 700; cursor: pointer;
+    font-family: Consolas, "Cascadia Mono", monospace;
+  }
+  .zoom-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-strong); }
+  .zoom-val {
+    min-width: 48px; text-align: center;
+    border-left: 1px solid var(--border-soft);
+    border-right: 1px solid var(--border-soft);
+    color: var(--text-strong);
+  }
+
   /* Preview Stage */
   .preview-toolbar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -671,6 +690,11 @@
           <div class="row">
             <button id="btnModeSlip" class="btn-ghost active" onclick="setPreviewMode('slip')">Slip Zoom</button>
             <button id="btnModeLetter" class="btn-ghost" onclick="setPreviewMode('letter')">US Letter Cut Sheet</button>
+            <div class="zoom-group" title="Ctrl + Scroll Wheel to zoom">
+              <button class="zoom-btn" onclick="stepZoom(-0.1)" title="Zoom Out (Ctrl + -)">-</button>
+              <button id="zoomReadout" class="zoom-btn zoom-val" onclick="resetZoom()" title="Reset Zoom (Ctrl + 0)">100%</button>
+              <button class="zoom-btn" onclick="stepZoom(0.1)" title="Zoom In (Ctrl + +)">+</button>
+            </div>
             <button class="btn-ghost" onclick="copyActivePng()">Copy PNG</button>
             <button class="btn-ghost" onclick="editActiveReceipt()">Edit</button>
             <button class="btn-ghost" onclick="duplicateActiveReceipt()">Duplicate</button>
@@ -696,7 +720,8 @@
               <div class="insp-row"><span class="insp-k">Paper</span><span class="insp-v">US Letter 8.5 x 11 in</span></div>
               <div class="insp-row"><span class="insp-k">Slip Width</span><span class="insp-v">3.60 in (Left Half)</span></div>
               <div class="insp-row"><span class="insp-k">Cut Line X</span><span class="insp-v">4.25 in (Dashed)</span></div>
-              <div class="insp-row"><span class="insp-k">Shortcut</span><span class="insp-v">Ctrl + P</span></div>
+              <div class="insp-row"><span class="insp-k">Print</span><span class="insp-v">Ctrl + P</span></div>
+              <div class="insp-row"><span class="insp-k">Zoom</span><span class="insp-v">Ctrl + Scroll / Ctrl + 0</span></div>
             </div>
 
             <div class="glass-card insp-card" style="flex:1;min-height:0;">
@@ -742,18 +767,24 @@
                 <input id="calcDiamonds" class="maru-input" value="300">
               </div>
               <div>
-                <label class="field-lbl">User ID</label>
-                <input id="calcUserId" class="maru-input" value="2291891442">
+                <label class="field-lbl">User ID &amp; Server</label>
+                <div style="display:grid;grid-template-columns:1fr 72px;gap:5px;">
+                  <input id="calcUserId" class="maru-input" value="2291891442">
+                  <input id="calcServerId" class="maru-input" value="17610">
+                </div>
               </div>
               <div>
-                <label class="field-lbl">Server ID</label>
-                <input id="calcServerId" class="maru-input" value="17610">
-              </div>
-              <div>
-                <label class="field-lbl">Bill Base &amp; Fee %</label>
-                <div style="display:grid;grid-template-columns:1fr 58px;gap:5px;">
+                <label class="field-lbl">Base PHP &amp; Fee %</label>
+                <div style="display:grid;grid-template-columns:1fr 56px;gap:5px;">
                   <input id="calcBase" class="maru-input" type="number" step="0.01" value="300">
-                  <input id="calcFeePct" class="maru-input" type="number" step="0.5" value="2">
+                  <input id="calcFeePct" class="maru-input" type="number" step="0.5" value="10">
+                </div>
+              </div>
+              <div>
+                <label class="field-lbl">Promo % &amp; 1st Time %</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+                  <input id="calcPromoPct" class="maru-input" type="number" step="0.5" value="6">
+                  <input id="calcFirstPct" class="maru-input" type="number" step="0.5" value="2">
                 </div>
               </div>
               <div>
@@ -858,8 +889,15 @@
       <!-- Right Column: Real-Time Editor Slip Preview -->
       <div class="pane-right">
         <div class="glass-card preview-toolbar">
-          <span class="tag accent">LIVE DRAFT PREVIEW</span>
-          <span id="edPreviewCutTag" class="tag">TIGHT L CUT</span>
+          <div class="row">
+            <span class="tag accent">LIVE DRAFT PREVIEW</span>
+            <span id="edPreviewCutTag" class="tag">TIGHT L CUT</span>
+          </div>
+          <div class="zoom-group" title="Ctrl + Scroll Wheel to zoom">
+            <button class="zoom-btn" onclick="stepZoom(-0.1)" title="Zoom Out">-</button>
+            <button id="edZoomReadout" class="zoom-btn zoom-val" onclick="resetZoom()" title="Reset Zoom">100%</button>
+            <button class="zoom-btn" onclick="stepZoom(0.1)" title="Zoom In">+</button>
+          </div>
         </div>
         <div id="editorPreviewStage" class="preview-stage"></div>
       </div>
@@ -963,6 +1001,7 @@ let activeId = null;
 let currentView = "workspace";
 let activeFilter = "all";
 let previewMode = "slip";
+let previewZoom = 1.0;
 let editingOriginalId = null;
 let pendingDeleteId = null;
 let toastTimer = null;
@@ -1251,6 +1290,44 @@ function renderLibrary() {
   }).join("");
 }
 
+function updateZoomReadouts() {
+  const pct = `${Math.round(previewZoom * 100)}%`;
+  const z1 = document.getElementById("zoomReadout");
+  const z2 = document.getElementById("edZoomReadout");
+  if (z1) z1.textContent = pct;
+  if (z2) z2.textContent = pct;
+}
+
+function applyZoomToActiveStages() {
+  updateZoomReadouts();
+  for (const stageId of ["previewStage", "editorPreviewStage"]) {
+    const stageEl = document.getElementById(stageId);
+    if (!stageEl) continue;
+    const paper = stageEl.querySelector(".slip-paper");
+    if (paper) {
+      paper.style.zoom = String(previewZoom.toFixed(2));
+    }
+    const frame = stageEl.querySelector(".letter-frame");
+    if (frame) {
+      const base = parseFloat(frame.dataset.baseScale || "1");
+      frame.style.zoom = String((base * previewZoom).toFixed(3));
+    }
+  }
+}
+
+function setZoom(val) {
+  previewZoom = Math.max(0.5, Math.min(2.4, Math.round(val * 100) / 100));
+  applyZoomToActiveStages();
+}
+
+function stepZoom(delta) {
+  setZoom(previewZoom + delta);
+}
+
+function resetZoom() {
+  setZoom(1.0);
+}
+
 function renderPreviewInto(stageEl, receipt, mode) {
   if (!receipt) {
     stageEl.innerHTML = `<div class="empty-box">No receipts saved yet. Create one or ask Nanami to store a slip.</div>`;
@@ -1259,7 +1336,7 @@ function renderPreviewInto(stageEl, receipt, mode) {
 
   const inner = buildSlipInnerHtml(receipt);
   if (mode === "slip") {
-    stageEl.innerHTML = `<div class="slip-paper">${inner}</div>`;
+    stageEl.innerHTML = `<div class="slip-paper" style="zoom:${previewZoom.toFixed(2)};">${inner}</div>`;
   } else {
     stageEl.innerHTML = `
       <div class="letter-frame">
@@ -1283,14 +1360,14 @@ function renderPreviewInto(stageEl, receipt, mode) {
         ch.style.top = `${bottomPx}px`;
         ch.style.display = "block";
       }
-      // Scale Letter sheet cleanly to fit viewport height/width without tiny clipping
       const availH = Math.max(420, stageEl.clientHeight - 44);
       const availW = Math.max(360, stageEl.clientWidth - 40);
-      const s = Math.min(1.12, availH / 792, availW / 612);
-      frame.style.transform = `scale(${s.toFixed(3)})`;
-      frame.style.marginBottom = `${Math.round(792 * (s - 1))}px`;
+      const baseScale = Math.min(1.12, availH / 792, availW / 612);
+      frame.dataset.baseScale = baseScale.toFixed(4);
+      frame.style.zoom = String((baseScale * previewZoom).toFixed(3));
     });
   }
+  updateZoomReadouts();
 }
 
 function renderWorkspacePreview() {
@@ -1800,13 +1877,17 @@ function onEditorCategoryChange() {
 
 function updateMlbbCalcPreview() {
   const base = parseFloat(document.getElementById("calcBase").value) || 0;
-  const pct = parseFloat(document.getElementById("calcFeePct").value) || 0;
+  const feePct = parseFloat(document.getElementById("calcFeePct").value) || 0;
+  const promoPct = parseFloat(document.getElementById("calcPromoPct").value) || 0;
+  const firstPct = parseFloat(document.getElementById("calcFirstPct").value) || 0;
   const cost = parseFloat(document.getElementById("calcCost").value) || 0;
-  const fee = Math.round(base * (pct / 100) * 100) / 100;
-  const total = Math.round((base + fee) * 100) / 100;
+  const fee = Math.round(base * (feePct / 100) * 100) / 100;
+  const promo = Math.round(base * (promoPct / 100) * 100) / 100;
+  const first = Math.round(base * (firstPct / 100) * 100) / 100;
+  const total = Math.round((base + fee - promo - first) * 100) / 100;
   const profit = Math.round((total - cost) * 100) / 100;
   document.getElementById("calcSummaryText").textContent =
-    `Buyer Pays: PHP ${base.toFixed(2)} + ${pct}% (PHP ${fee.toFixed(2)}) = PHP ${total.toFixed(2)}  |  Your Cost: PHP ${cost.toFixed(2)}`;
+    `Base PHP ${base.toFixed(2)} + ${feePct}% (PHP ${fee.toFixed(2)}) - Discounts (PHP ${(promo + first).toFixed(2)}) = PHP ${total.toFixed(2)}`;
   const badge = document.getElementById("calcProfitBadge");
   if (profit >= 0) {
     badge.className = "tag ok";
@@ -1823,10 +1904,46 @@ function applyMlbbCalculator() {
   const uid = (document.getElementById("calcUserId").value || "2291891442").trim();
   const sid = (document.getElementById("calcServerId").value || "17610").trim();
   const base = parseFloat(document.getElementById("calcBase").value) || 0;
-  const pct = parseFloat(document.getElementById("calcFeePct").value) || 0;
-  const fee = Math.round(base * (pct / 100) * 100) / 100;
-  const total = Math.round((base + fee) * 100) / 100;
+  const feePct = parseFloat(document.getElementById("calcFeePct").value) || 0;
+  const promoPct = parseFloat(document.getElementById("calcPromoPct").value) || 0;
+  const firstPct = parseFloat(document.getElementById("calcFirstPct").value) || 0;
+  const fee = Math.round(base * (feePct / 100) * 100) / 100;
+  const promo = Math.round(base * (promoPct / 100) * 100) / 100;
+  const first = Math.round(base * (firstPct / 100) * 100) / 100;
+  const totalDisc = Math.round((promo + first) * 100) / 100;
+  const total = Math.round((base + fee - totalDisc) * 100) / 100;
   const jobId = `${now.dateTag}-MLBB${diamonds}-${sid || "TOPUP"}`;
+
+  const rows = [
+    ["01", `${diamonds} MLBB Diamonds`, `PHP ${base.toFixed(2)}`]
+  ];
+  let idx = 2;
+  if (feePct > 0) {
+    rows.push([String(idx++).padStart(2, "0"), `Service Fee (${feePct}%)`, `PHP ${fee.toFixed(2)}`]);
+  }
+  if (promoPct > 0) {
+    rows.push([String(idx++).padStart(2, "0"), `Promo Discount (${promoPct}%)`, `-PHP ${promo.toFixed(2)}`]);
+  }
+  if (firstPct > 0) {
+    rows.push([String(idx++).padStart(2, "0"), `First Time Discount (${firstPct}%)`, `-PHP ${first.toFixed(2)}`]);
+  }
+
+  const discParts = [];
+  if (promoPct > 0) discParts.push(`${promoPct}%`);
+  if (firstPct > 0) discParts.push(`${firstPct}%`);
+
+  const summary = [
+    { label: "DIAMONDS", value: `${diamonds} DIAMONDS`, bold: true },
+    { label: "SUBTOTAL", value: `PHP ${base.toFixed(2)}`, bold: false },
+    { label: "SERVICE FEE", value: `+PHP ${fee.toFixed(2)} (${feePct}%)`, bold: false }
+  ];
+  if (totalDisc > 0) {
+    summary.push({ label: "DISCOUNTS", value: `-PHP ${totalDisc.toFixed(2)} (${discParts.join(" + ")})`, bold: false });
+  }
+  summary.push(
+    { label: "TOTAL AMOUNT", value: `PHP ${total.toFixed(2)}`, bold: true },
+    { label: "ORDER STATUS", value: "VERIFIED & CREDITED", bold: false }
+  );
 
   populateEditor({
     id: jobId,
@@ -1846,17 +1963,8 @@ function applyMlbbCalculator() {
       { label: "ITEM DESCRIPTION", align: "left", widthPct: 62 },
       { label: "AMOUNT", align: "right", widthPct: 29, muted: true }
     ],
-    rows: [
-      ["01", `${diamonds} MLBB Diamonds`, `PHP ${base.toFixed(2)}`],
-      ["02", `Service Fee (${pct}%)`, `PHP ${fee.toFixed(2)}`]
-    ],
-    summary: [
-      { label: "DIAMONDS", value: `${diamonds} DIAMONDS`, bold: true },
-      { label: "SUBTOTAL", value: `PHP ${base.toFixed(2)}`, bold: false },
-      { label: "SERVICE FEE", value: `PHP ${fee.toFixed(2)} (${pct}%)`, bold: false },
-      { label: "TOTAL AMOUNT", value: `PHP ${total.toFixed(2)}`, bold: true },
-      { label: "ORDER STATUS", value: "VERIFIED & CREDITED", bold: false }
-    ]
+    rows,
+    summary
   }, false);
   updateMlbbCalcPreview();
   showToast("Applied MLBB calculation to live slip.");
@@ -2073,9 +2181,16 @@ async function loadReceipts(announceNew = false) {
 }
 
 // Event bindings
-["calcBase", "calcFeePct", "calcCost"].forEach(id => {
+["calcBase", "calcFeePct", "calcPromoPct", "calcFirstPct", "calcCost"].forEach(id => {
   document.getElementById(id).addEventListener("input", updateMlbbCalcPreview);
 });
+
+window.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const delta = e.deltaY < 0 ? 0.1 : -0.1;
+  stepZoom(delta);
+}, { passive: false });
 
 window.addEventListener("resize", () => {
   if (currentView === "workspace" && previewMode === "letter") {
@@ -2084,9 +2199,20 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "p") {
     e.preventDefault();
     printActiveReceipt();
+  } else if (k === "=" || k === "+") {
+    e.preventDefault();
+    stepZoom(0.1);
+  } else if (k === "-") {
+    e.preventDefault();
+    stepZoom(-0.1);
+  } else if (k === "0") {
+    e.preventDefault();
+    resetZoom();
   }
 });
 
