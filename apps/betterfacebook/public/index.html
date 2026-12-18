@@ -1379,8 +1379,8 @@
         if (authChanged || profileChanged) renderProfileAvatars();
         if (profileChanged) invalidateAccountsDrawer();
 
-        setBadge('badge-msgs', unreadMsgs || 0);
-        setBadge('badge-notifs', unreadNotifs || 0);
+        if (typeof unreadMsgs === 'number') setBadge('badge-msgs', unreadMsgs);
+        if (typeof unreadNotifs === 'number') setBadge('badge-notifs', unreadNotifs);
 
         if (routeKey !== undefined && currentRouteKey !== routeKey) {
           currentRouteKey = routeKey;

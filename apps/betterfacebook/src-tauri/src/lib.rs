@@ -716,113 +716,41 @@ fn finish_fb_reopen(app: &AppHandle, pending: &AtomicBool) {
     }
 }
 
-fn reopen_messenger(app: &AppHandle, mut thread: Option<Url>) {
-    if QUITTING.load(Ordering::SeqCst) || FB_REOPENING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let app = app.clone();
-    let pending = Arc::new(AtomicBool::new(true));
-    std::thread::spawn(move || {
-        let start_url = fb_origin_url(&current_settings(&app), "/messages/");
-        let result = (|| -> Result<(), String> {
-            let (closed_tx, closed_rx) = std::sync::mpsc::sync_channel(1);
-            let app_for_close = app.clone();
-            app.run_on_main_thread(move || {
-                let result = (|| {
-                    if QUITTING.load(Ordering::SeqCst) {
-                        return Err("BetterFacebook is closing".to_owned());
-                    }
-                    let fb = app_for_close
-                        .get_webview("fb")
-                        .ok_or("Facebook view is unavailable")?;
-                    if let Some(shell) = app_for_close.get_webview("shell") {
-                        let _ = shell.eval("window.__shellSetContentLoading?.(true);");
-                    }
-                    relayout_webviews(&app_for_close);
-                    let pid = WEBVIEW_BROWSER_PID.swap(0, Ordering::Relaxed);
-                    fb.close().map_err(|e| e.to_string())?;
-                    Ok(pid)
-                })();
-                let _ = closed_tx.send(result);
-            })
-            .map_err(|e| e.to_string())?;
-            let pid = closed_rx
-                .recv_timeout(Duration::from_secs(8))
-                .map_err(|e| e.to_string())??;
-            if cfg!(target_os = "windows") && (pid == 0 || !wait_for_previous_pid(pid)) {
-                return Err("Facebook browser did not release its profile".to_owned());
-            }
-            if QUITTING.load(Ordering::SeqCst) {
-                return Err("BetterFacebook is closing".to_owned());
-            }
-            let window = app
-                .get_window("main")
-                .ok_or("Facebook window is unavailable")?;
-            let start_url = Url::parse(&start_url).map_err(|e| e.to_string())?;
-            if let Some(ref mut target) = thread {
-                let _ = target.set_host(start_url.host_str());
-            }
-            // Creating a WebView on the event thread can deadlock on Windows.
-            add_facebook_webview(
-                &app,
-                &window,
-                start_url,
-                thread.clone(),
-                Some(pending.clone()),
-            )
-            .map_err(|e| e.to_string())
-        })();
-
-        if let Err(error) = result {
-            let app_for_fallback = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if QUITTING.load(Ordering::SeqCst) {
-                    return;
-                }
-                eprintln!("Could not recreate Messenger in the current window: {error}");
-                let restart = match thread.as_ref() {
-                    Some(target) => {
-                        restart_app(&app_for_fallback, &["--messenger-thread", target.as_str()])
-                    }
-                    None => restart_app(&app_for_fallback, &["--messenger"]),
-                };
-                if let Err(restart_error) = restart {
-                    eprintln!("Could not restart Messenger: {restart_error}");
-                    finish_fb_reopen(&app_for_fallback, &pending);
-                }
-            });
-            return;
-        }
-
-        // Show the new browser even if a failed network load never sends PageLoad::Finished.
-        std::thread::sleep(Duration::from_secs(12));
-        let app_for_ready = app.clone();
-        let _ = app.run_on_main_thread(move || finish_fb_reopen(&app_for_ready, &pending));
-    });
-}
-
-fn reopen_profile_webview(
-    app: &AppHandle,
+struct ReopenWebviewOptions {
     path: &'static str,
+    thread: Option<Url>,
     wipe_profile_id: Option<String>,
     repair_e2ee_id: Option<String>,
-) -> Result<(), String> {
+    reset_badges: bool,
+    busy_message: &'static str,
+}
+
+fn reopen_facebook_webview(app: &AppHandle, opts: ReopenWebviewOptions) -> Result<(), String> {
     if QUITTING.load(Ordering::SeqCst) {
         return Err("BetterFacebook is closing.".to_string());
     }
     if FB_REOPENING.swap(true, Ordering::SeqCst) {
-        return Err("BetterFacebook is already switching accounts.".to_string());
+        return Err(opts.busy_message.to_string());
     }
 
     let app = app.clone();
     let pending = Arc::new(AtomicBool::new(true));
-    let route_key = if path.starts_with("/messages") {
+    let route_key = if opts.path.starts_with("/messages") {
         "messenger"
     } else {
         "home"
     };
 
     std::thread::spawn(move || {
+        let ReopenWebviewOptions {
+            path,
+            mut thread,
+            wipe_profile_id,
+            repair_e2ee_id,
+            reset_badges,
+            busy_message: _,
+        } = opts;
+
         let result = (|| -> Result<(), String> {
             let (closed_tx, closed_rx) = std::sync::mpsc::sync_channel(1);
             let app_for_close = app.clone();
@@ -839,9 +767,16 @@ fn reopen_profile_webview(
                     ADS_BLOCKED_COUNT.store(0, Ordering::Relaxed);
                     if let Some(shell) = app_for_close.get_webview("shell") {
                         let _ = shell.eval("window.__shellOverlayClosed?.();");
-                        let _ = shell.eval(&format!(
-                            "window.__shellSyncState?.({{\"routeKey\":\"{route_key}\",\"isAuth\":false,\"unreadMsgs\":0,\"unreadNotifs\":0}});"
-                        ));
+                        let sync_payload = if reset_badges {
+                            format!(
+                                "window.__shellSyncState?.({{\"routeKey\":\"{route_key}\",\"isAuth\":false,\"unreadMsgs\":0,\"unreadNotifs\":0}});"
+                            )
+                        } else {
+                            format!(
+                                "window.__shellSyncState?.({{\"routeKey\":\"{route_key}\",\"isAuth\":false}});"
+                            )
+                        };
+                        let _ = shell.eval(&sync_payload);
                         let _ = shell.eval("window.__shellSetContentLoading?.(true);");
                     }
                     relayout_webviews(&app_for_close);
@@ -877,12 +812,20 @@ fn reopen_profile_webview(
             let window = app
                 .get_window("main")
                 .ok_or("Facebook window is unavailable")?;
-            let start_url =
-                Url::parse(&fb_origin_url(&latest, path)).map_err(|e| e.to_string())?;
+            let start_url = Url::parse(&fb_origin_url(&latest, path)).map_err(|e| e.to_string())?;
+            if let Some(ref mut target) = thread {
+                let _ = target.set_host(start_url.host_str());
+            }
 
             // Creating a WebView on the event thread can deadlock on Windows.
-            add_facebook_webview(&app, &window, start_url, None, Some(pending.clone()))
-                .map_err(|e| e.to_string())
+            add_facebook_webview(
+                &app,
+                &window,
+                start_url,
+                thread.clone(),
+                Some(pending.clone()),
+            )
+            .map_err(|e| e.to_string())
         })();
 
         if let Err(error) = result {
@@ -891,14 +834,27 @@ fn reopen_profile_webview(
                 if QUITTING.load(Ordering::SeqCst) {
                     return;
                 }
-                eprintln!("Could not switch Facebook view in the current window: {error}");
-                let restart = if let Some(ref repair_id) = repair_e2ee_id {
-                    restart_app(
+                eprintln!("Could not recreate Facebook view in the current window: {error}");
+                let restart = match (repair_e2ee_id.as_deref(), thread.as_ref()) {
+                    (Some(repair_id), Some(target)) => restart_app(
                         &app_for_fallback,
-                        &["--repair-e2ee", repair_id.as_str(), "--messenger"],
-                    )
-                } else {
-                    restart_into_profile(&app_for_fallback, wipe_profile_id.as_deref())
+                        &[
+                            "--repair-e2ee",
+                            repair_id,
+                            "--messenger-thread",
+                            target.as_str(),
+                        ],
+                    ),
+                    (Some(repair_id), None) => restart_app(
+                        &app_for_fallback,
+                        &["--repair-e2ee", repair_id, "--messenger"],
+                    ),
+                    (None, Some(target)) => {
+                        restart_app(&app_for_fallback, &["--messenger-thread", target.as_str()])
+                    }
+                    (None, None) => {
+                        restart_into_profile(&app_for_fallback, wipe_profile_id.as_deref())
+                    }
                 };
                 if let Err(restart_error) = restart {
                     eprintln!("Could not restart BetterFacebook: {restart_error}");
@@ -915,6 +871,41 @@ fn reopen_profile_webview(
     });
 
     Ok(())
+}
+
+fn reopen_messenger(app: &AppHandle, thread: Option<Url>) {
+    let active_id = current_settings(app).active_account_id;
+    let _ = reopen_facebook_webview(
+        app,
+        ReopenWebviewOptions {
+            path: "/messages/",
+            thread,
+            wipe_profile_id: None,
+            repair_e2ee_id: Some(active_id),
+            reset_badges: false,
+            busy_message: "BetterFacebook is already reopening Messenger.",
+        },
+    );
+}
+
+fn reopen_profile_webview(
+    app: &AppHandle,
+    path: &'static str,
+    wipe_profile_id: Option<String>,
+    repair_e2ee_id: Option<String>,
+) -> Result<(), String> {
+    let reset_badges = wipe_profile_id.is_some() || repair_e2ee_id.is_none();
+    reopen_facebook_webview(
+        app,
+        ReopenWebviewOptions {
+            path,
+            thread: None,
+            wipe_profile_id,
+            repair_e2ee_id,
+            reset_badges,
+            busy_message: "BetterFacebook is already switching accounts.",
+        },
+    )
 }
 
 fn broadcast_settings(app: &AppHandle, settings: &BetterFacebookSettings) {
@@ -996,16 +987,9 @@ fn navigate_fb(app: AppHandle, url: String) -> Result<(), String> {
             && matches!(parsed.path(), "/messages" | "/messages/")
             && parsed.query().is_none()
             && parsed.fragment().is_none();
-        if opening_messenger_inbox
-            && !IS_AUTH_SCREEN.load(Ordering::Relaxed)
-            && fb.url().is_ok_and(|current| {
-                current.host_str().is_some_and(is_facebook_web_host)
-                    && current.path() != "/messages"
-                    && !current.path().starts_with("/messages/")
-            })
-        {
-            // Loading a new inbox document inside Home's WebView2 process can leave the E2EE
-            // worker unable to fetch private histories. Start the inbox in a new process.
+        if opening_messenger_inbox && !IS_AUTH_SCREEN.load(Ordering::Relaxed) {
+            // Repair Messenger's rebuildable caches (preserving E2EE PIN, keys, and login)
+            // and reopen Messenger in a fresh WebView2 process every time it is clicked.
             restart_messenger(&app);
             return Ok(());
         }
@@ -1741,11 +1725,14 @@ pub fn run() {
         }
     }
 
-    if let Some(idx) = args.iter().position(|a| a == "--repair-e2ee") {
-        if let Some(repair_id) = args.get(idx + 1) {
-            if let Err(error) = repair_e2ee_storage(repair_id) {
-                eprintln!("Could not repair Messenger encrypted storage: {error}");
-            }
+    let repaired_account_id = args
+        .iter()
+        .position(|a| a == "--repair-e2ee")
+        .and_then(|idx| args.get(idx + 1))
+        .cloned();
+    if let Some(repair_id) = &repaired_account_id {
+        if let Err(error) = repair_e2ee_storage(repair_id) {
+            eprintln!("Could not repair Messenger encrypted storage: {error}");
         }
     }
 
@@ -1780,9 +1767,17 @@ pub fn run() {
             }
             thread
         });
+    let launch_messenger = startup_thread.is_some() || args.iter().any(|a| a == "--messenger");
+    if launch_messenger
+        && repaired_account_id.as_deref() != Some(initial_settings.active_account_id.as_str())
+    {
+        if let Err(error) = repair_e2ee_storage(&initial_settings.active_account_id) {
+            eprintln!("Could not repair Messenger encrypted storage: {error}");
+        }
+    }
     let start_url = if let Some(thread) = &startup_thread {
         format!("{}/messages/", thread.origin().ascii_serialization())
-    } else if args.iter().any(|a| a == "--messenger") {
+    } else if launch_messenger {
         fb_origin_url(&initial_settings, "/messages/")
     } else {
         fb_origin_url(&initial_settings, "/")
