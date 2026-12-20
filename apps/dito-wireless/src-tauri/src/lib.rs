@@ -346,6 +346,12 @@ async fn dito_set_internet_blocks(
 }
 
 #[tauri::command]
+async fn dito_reboot(state: State<'_, AppState>) -> Result<(), String> {
+    let mut client = state.dito.lock().await;
+    client.reboot_router().await
+}
+
+#[tauri::command]
 async fn set_device_nickname(
     state: State<'_, AppState>,
     mac: String,
@@ -449,6 +455,7 @@ pub fn run() {
             dito_refresh,
             dito_set_wifi_blocks,
             dito_set_internet_blocks,
+            dito_reboot,
             set_device_nickname,
             open_dito_admin,
         ])

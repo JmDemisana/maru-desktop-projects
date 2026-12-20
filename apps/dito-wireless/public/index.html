@@ -321,6 +321,13 @@
       <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
       DITO Admin
     </button>
+
+    <div class="ribbon-sep"></div>
+
+    <button id="btnRestartWifi" class="ribbon-btn" style="color:var(--danger);" onclick="requestRestartWifi()">
+      <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+      Restart WiFi
+    </button>
   </div>
 
   <!-- Main Scroll Workspace -->
@@ -476,19 +483,19 @@
   </div>
 </div>
 
-<!-- Confirm Self Lockout Modal -->
+<!-- Confirm Action Modal -->
 <div id="confirmModal" class="modal-bg">
   <div class="modal">
     <div style="padding:14px 16px;">
-      <div class="section-label" style="color:var(--danger);">Safety Check</div>
-      <div style="font-weight:700;font-size:15px;margin-top:2px;">Block This PC?</div>
+      <div id="confirmEyebrow" class="section-label" style="color:var(--danger);">Safety Check</div>
+      <div id="confirmTitle" style="font-weight:700;font-size:15px;margin-top:2px;">Block This PC?</div>
     </div>
     <div class="divider"></div>
     <div class="form-pad">
       <div id="confirmText" style="color:var(--text-muted);line-height:1.5;font-size:13px;"></div>
       <div class="row" style="justify-content:flex-end;">
         <button class="btn-ghost" onclick="closeConfirm(false)">Cancel</button>
-        <button class="btn-primary" style="background:#B91C1C;" onclick="closeConfirm(true)">Proceed</button>
+        <button id="confirmProceedBtn" class="btn-primary" style="background:#B91C1C;" onclick="closeConfirm(true)">Proceed</button>
       </div>
     </div>
   </div>
@@ -505,6 +512,7 @@ let activeFilter = "all";
 let autoRefresh = true;
 let autoTimer = null;
 let busy = false;
+let rebooting = false;
 let nickTargetMac = "";
 let confirmResolve = null;
 
@@ -582,7 +590,7 @@ function resetTimer() {
   clearInterval(autoTimer);
   if (autoRefresh) {
     autoTimer = setInterval(() => {
-      if (dashboard && !busy && currentView !== "login") refreshRouter(false, false);
+      if (dashboard && !busy && !rebooting && currentView !== "login") refreshRouter(false, false);
     }, 10000);
   }
 }
@@ -816,17 +824,90 @@ function renderBlacklists() {
   }).join("") : '<div class="empty-box">No devices blocked from Internet.</div>';
 }
 
-function confirmSelf(msg) {
+function confirmAction(eyebrow, title, msg, proceedLabel) {
   return new Promise(res => {
     confirmResolve = res;
+    document.getElementById("confirmEyebrow").textContent = eyebrow;
+    document.getElementById("confirmTitle").textContent = title;
     document.getElementById("confirmText").textContent = msg;
+    document.getElementById("confirmProceedBtn").textContent = proceedLabel;
     document.getElementById("confirmModal").style.display = "flex";
   });
+}
+
+function confirmSelf(msg) {
+  return confirmAction("Safety Check", "Block This PC?", msg, "Proceed");
 }
 
 function closeConfirm(ok) {
   document.getElementById("confirmModal").style.display = "none";
   if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(ok); }
+}
+
+function sleep(ms) {
+  return new Promise(res => setTimeout(res, ms));
+}
+
+async function waitForRouterReconnect() {
+  await sleep(10000);
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      const res = await invoke("dito_refresh", { rescanNames: false });
+      if (res) {
+        dashboard = res;
+        rebooting = false;
+        busy = false;
+        document.getElementById("btnRestartWifi").disabled = false;
+        updateAll();
+        showToast("DITO WiFi is back online!");
+        return;
+      }
+    } catch (_) {}
+    await sleep(4000);
+  }
+  rebooting = false;
+  busy = false;
+  document.getElementById("btnRestartWifi").disabled = false;
+  const tag = document.getElementById("connTag");
+  tag.textContent = "RECONNECT NEEDED";
+  tag.className = "tag warn";
+  document.getElementById("topSubtitle").textContent = "Router may still be restarting. Click Scan Names once WiFi reconnects.";
+  showToast("Router is still restarting. Click Scan Names once WiFi reconnects.", true);
+}
+
+async function requestRestartWifi() {
+  if (busy || rebooting) return;
+  if (!dashboard) {
+    switchView("login");
+    showToast("Sign in to your DITO router first", true);
+    return;
+  }
+  const ok = await confirmAction(
+    "Router Action",
+    "Restart DITO WiFi?",
+    `This will reboot your DITO Home WiFi router at ${dashboard.router.routerUrl}. All connected devices will disconnect for about 30 to 60 seconds while it restarts.`,
+    "Restart WiFi"
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById("btnRestartWifi");
+  rebooting = true;
+  busy = true;
+  btn.disabled = true;
+  try {
+    await invoke("dito_reboot");
+    const tag = document.getElementById("connTag");
+    tag.textContent = "RESTARTING WIFI...";
+    tag.className = "tag warn";
+    document.getElementById("topSubtitle").textContent = "Router is restarting... waiting for WiFi to come back online";
+    showToast("DITO router is restarting. WiFi will reconnect in ~30 to 60 seconds.");
+    waitForRouterReconnect();
+  } catch (e) {
+    rebooting = false;
+    busy = false;
+    btn.disabled = false;
+    showToast(String(e), true);
+  }
 }
 
 async function toggleWifi(mac, block, isSelf) {

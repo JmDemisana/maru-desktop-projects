@@ -482,6 +482,37 @@ impl DitoClient {
 
         self.get_state().await
     }
+
+    /// Reboots the DITO Home WiFi router (/action/reboot).
+    /// Refreshes login first so reachability, session cookie, and X-MG-Private key are valid.
+    /// Treats a mid-request socket drop/empty body/timeout as success because the router can cut
+    /// WiFi immediately upon accepting the reboot command.
+    pub async fn reboot_router(&mut self) -> Result<(), String> {
+        self.perform_login().await?;
+        match self.call_raw("/action/reboot", &json!({})).await {
+            Ok(resp) => {
+                let ret = resp.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
+                if ret == 0 {
+                    self.logged_in = false;
+                    Ok(())
+                } else {
+                    Err(format!("Router rejected WiFi restart (retcode={ret})"))
+                }
+            }
+            Err(err) => {
+                if is_reboot_disconnect_ok(&err) {
+                    self.logged_in = false;
+                    Ok(())
+                } else {
+                    Err(err)
+                }
+            }
+        }
+    }
+}
+
+pub fn is_reboot_disconnect_ok(err: &str) -> bool {
+    !err.starts_with("Router HTTP ")
 }
 
 pub fn normalize_mac(raw: &str) -> Result<String, String> {
@@ -584,5 +615,13 @@ mod tests {
         assert_eq!(normalize_mac("c8-47-8c-a4-05-12").unwrap(), "C8:47:8C:A4:05:12");
         assert!(normalize_mac("bad-mac").is_err());
         assert!(normalize_mac("ff:ff:ff:ff:ff:ff").is_err());
+    }
+
+    #[test]
+    fn reboot_disconnect_check_rejects_http_errors() {
+        assert!(!is_reboot_disconnect_ok("Router HTTP 403 on /action/reboot"));
+        assert!(!is_reboot_disconnect_ok("Router HTTP 500 on /action/reboot"));
+        assert!(is_reboot_disconnect_ok("Empty response from /action/reboot"));
+        assert!(is_reboot_disconnect_ok("Router request /action/reboot failed: connection reset"));
     }
 }
