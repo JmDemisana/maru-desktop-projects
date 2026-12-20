@@ -208,15 +208,9 @@
   .edit-icon-btn:hover { border-color: var(--accent-border); color: var(--text-strong); }
   .edit-icon-btn svg { width: 16px; height: 16px; fill: currentColor; }
 
-  .dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 780px) {
-    .dual-grid { grid-template-columns: 1fr; }
     .device-card { flex-direction: column; align-items: stretch; }
     .dev-controls { justify-content: flex-end; }
-  }
-  .bl-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 13px; border-top: 1px solid var(--border-soft);
   }
 
   .login-card { max-width: 440px; width: 100%; margin: 20px auto; }
@@ -249,10 +243,6 @@
     <button id="tabDevices" class="ribbon-btn active" onclick="switchView('devices')">
       <svg viewBox="0 0 24 24"><path d="M4 6h16v10H4V6zm-2 12h20v2H2v-2z"/></svg>
       Devices
-    </button>
-    <button id="tabBlacklists" class="ribbon-btn" onclick="switchView('blacklists')">
-      <svg viewBox="0 0 24 24"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
-      Blacklists
     </button>
     <button id="tabLogin" class="ribbon-btn" onclick="switchView('login')">
       <svg viewBox="0 0 24 24"><path d="M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
@@ -292,46 +282,17 @@
           <button id="segNet" class="seg-btn" onclick="setFilter('internet')">Internet Blocked (0/64)</button>
         </div>
 
-        <input id="searchInput" class="maru-input" placeholder="Search devices..." oninput="renderDevices()">
+        <div class="row">
+          <input id="searchInput" class="maru-input" style="flex:1;" placeholder="Search devices..." oninput="renderDevices()">
+          <button class="btn-ghost" style="height:38px;" onclick="openBlockMacModal()">+ Block MAC</button>
+        </div>
 
         <div id="deviceSections" style="display:flex;flex-direction:column;gap:14px;">
           <div class="glass-card empty-box">Sign in on <strong>Login</strong> to load devices.</div>
         </div>
       </div>
 
-      <!-- VIEW 2: BLACKLISTS -->
-      <div id="viewBlacklists" style="display:none;">
-        <div class="dual-grid">
-          <div class="glass-card">
-            <div style="padding:13px 14px;display:flex;justify-content:space-between;align-items:center;">
-              <div id="blWifiTitle" class="section-label" style="color:var(--danger);">WiFi Blacklist (0/8)</div>
-              <span id="blWifiMode" class="tag danger" style="display:none;">ACTIVE</span>
-            </div>
-            <div class="divider"></div>
-            <div class="row" style="padding:10px 13px;background:var(--panel-deep);">
-              <input id="manualWifiMac" class="maru-input" style="height:34px;font-family:Consolas,monospace;" placeholder="MAC address">
-              <button class="btn-primary" style="height:34px;" onclick="addManualWifi()">Block</button>
-            </div>
-            <div id="blWifiList"></div>
-          </div>
-
-          <div class="glass-card">
-            <div style="padding:13px 14px;display:flex;justify-content:space-between;align-items:center;">
-              <div id="blNetTitle" class="section-label" style="color:var(--warn);">Internet Blacklist (0/64)</div>
-              <span id="blNetMode" class="tag warn" style="display:none;">ACTIVE</span>
-            </div>
-            <div class="divider"></div>
-            <div class="row" style="padding:10px 13px;background:var(--panel-deep);">
-              <input id="manualNetMac" class="maru-input" style="height:34px;font-family:Consolas,monospace;flex:1.2;" placeholder="MAC address">
-              <input id="manualNetName" class="maru-input" style="height:34px;flex:1;" placeholder="Label">
-              <button class="btn-primary" style="height:34px;" onclick="addManualInternet()">Block</button>
-            </div>
-            <div id="blNetList"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- VIEW 3: LOGIN -->
+      <!-- VIEW 2: LOGIN -->
       <div id="viewLogin" style="display:none;">
         <div class="glass-card login-card">
           <div style="padding:14px 16px;">
@@ -366,6 +327,31 @@
         </div>
       </div>
 
+    </div>
+  </div>
+</div>
+
+<!-- Block MAC Modal -->
+<div id="blockMacModal" class="modal-bg">
+  <div class="modal">
+    <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;">
+      <div style="font-weight:700;font-size:15px;">Block MAC Address</div>
+    </div>
+    <div class="divider"></div>
+    <div class="form-pad">
+      <div>
+        <label class="field-lbl" for="manualBlockMac">MAC Address</label>
+        <input id="manualBlockMac" class="maru-input" style="font-family:Consolas,monospace;" placeholder="AA:BB:CC:DD:EE:FF">
+      </div>
+      <div>
+        <label class="field-lbl" for="manualBlockLabel">Label (optional)</label>
+        <input id="manualBlockLabel" class="maru-input" placeholder="e.g. Guest Phone">
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn-ghost" onclick="closeBlockMacModal()">Cancel</button>
+        <button class="btn-ghost warn" onclick="submitManualInternet()">Block Net</button>
+        <button class="btn-primary" style="background:#B91C1C;" onclick="submitManualWifi()">Block WiFi</button>
+      </div>
     </div>
   </div>
 </div>
@@ -474,10 +460,8 @@ function catIcon(cat) {
 function switchView(v) {
   currentView = v;
   document.getElementById("viewDevices").style.display = v === "devices" ? "flex" : "none";
-  document.getElementById("viewBlacklists").style.display = v === "blacklists" ? "block" : "none";
   document.getElementById("viewLogin").style.display = v === "login" ? "block" : "none";
   document.getElementById("tabDevices").classList.toggle("active", v === "devices");
-  document.getElementById("tabBlacklists").classList.toggle("active", v === "blacklists");
   document.getElementById("tabLogin").classList.toggle("active", v === "login");
 }
 
@@ -569,7 +553,6 @@ function updateAll() {
   document.getElementById("segNet").textContent = `Internet Blocked (${netCount}/${r.internetMaxSlots})`;
 
   renderDevices();
-  renderBlacklists();
 }
 
 function renderDevices() {
@@ -691,47 +674,6 @@ function renderDeviceCard(d) {
       </div>
     </div>
   `;
-}
-
-function renderBlacklists() {
-  if (!dashboard) return;
-  const r = dashboard.router;
-  const devByMac = new Map(dashboard.devices.map(d => [d.mac, d]));
-
-  document.getElementById("blWifiTitle").textContent = `WiFi Blacklist (${r.wifiBlacklist.length}/${r.wifiMaxSlots})`;
-  document.getElementById("blWifiMode").style.display = r.wifiMode === "deny" ? "inline-block" : "none";
-
-  const wList = document.getElementById("blWifiList");
-  wList.innerHTML = r.wifiBlacklist.length ? r.wifiBlacklist.map(mac => {
-    const dev = devByMac.get(mac);
-    return `
-      <div class="bl-row">
-        <div>
-          <div style="font-weight:700;font-size:13.5px;">${esc(dev ? dev.displayName : mac)}</div>
-          <div class="dev-meta">${esc(mac)}</div>
-        </div>
-        <button class="btn-ghost" onclick="toggleWifi('${mac}', false, false)">Unblock</button>
-      </div>
-    `;
-  }).join("") : '<div class="empty-box">No blocked devices</div>';
-
-  const activeNet = r.internetBlacklist.filter(e => e.enabled);
-  document.getElementById("blNetTitle").textContent = `Internet Blacklist (${activeNet.length}/${r.internetMaxSlots})`;
-  document.getElementById("blNetMode").style.display = r.internetMode === "blacklist" ? "inline-block" : "none";
-
-  const nList = document.getElementById("blNetList");
-  nList.innerHTML = activeNet.length ? activeNet.map(e => {
-    const dev = devByMac.get(e.mac);
-    return `
-      <div class="bl-row">
-        <div>
-          <div style="font-weight:700;font-size:13.5px;">${esc(dev ? dev.displayName : e.hostname)}</div>
-          <div class="dev-meta">${esc(e.mac)} · #${e.id}</div>
-        </div>
-        <button class="btn-ghost" onclick="toggleInternetByMac('${e.mac}', false, false)">Unblock</button>
-      </div>
-    `;
-  }).join("") : '<div class="empty-box">No blocked devices</div>';
 }
 
 function confirmAction(eyebrow, title, msg, proceedLabel) {
@@ -881,21 +823,35 @@ async function runInternet(changes, okMsg) {
   }
 }
 
-async function addManualWifi() {
-  const inp = document.getElementById("manualWifiMac");
-  const mac = inp.value.trim();
-  if (!mac) return;
-  await runWifi([{ mac, block: true }], "WiFi blocked");
-  inp.value = "";
+function openBlockMacModal() {
+  if (!dashboard) {
+    switchView("login");
+    showToast("Sign in first", true);
+    return;
+  }
+  document.getElementById("manualBlockMac").value = "";
+  document.getElementById("manualBlockLabel").value = "";
+  document.getElementById("blockMacModal").style.display = "flex";
+  document.getElementById("manualBlockMac").focus();
 }
 
-async function addManualInternet() {
-  const m = document.getElementById("manualNetMac");
-  const n = document.getElementById("manualNetName");
-  if (!m.value.trim()) return;
-  await runInternet([{ mac: m.value.trim(), hostname: n.value.trim() || m.value.trim(), block: true }], "Internet blocked");
-  m.value = "";
-  n.value = "";
+function closeBlockMacModal() {
+  document.getElementById("blockMacModal").style.display = "none";
+}
+
+async function submitManualWifi() {
+  const mac = document.getElementById("manualBlockMac").value.trim();
+  if (!mac) return;
+  closeBlockMacModal();
+  await runWifi([{ mac, block: true }], "WiFi blocked");
+}
+
+async function submitManualInternet() {
+  const mac = document.getElementById("manualBlockMac").value.trim();
+  const label = document.getElementById("manualBlockLabel").value.trim();
+  if (!mac) return;
+  closeBlockMacModal();
+  await runInternet([{ mac, hostname: label || mac, block: true }], "Internet blocked");
 }
 
 function openNickModal(mac, current) {
