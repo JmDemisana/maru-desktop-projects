@@ -1,7 +1,58 @@
 (() => {
+  // Disable Facebook's `sw?s=push` Service Worker across ALL frames (main + same-origin iframes)
+  // in embedded WebView2: when active, it intercepts `/static_resources/webworker/init_script/?worker_type=MODULE`
+  // (`$__swbundle__MAWMainV4WebWorkerBundle`) and deadlocks Messenger's E2EE Module WebWorker bootstrap
+  // with 10s timeouts on subsequent launches.
+  // Do NOT delete the cached worker bundle from AsyncStorage: that forces a cold network fetch on
+  // every launch, which made E2EE look "stuck" and pushed people into resetting their PIN.
+  try {
+    if (/(?:^|\.)(?:facebook|messenger)\.com$/i.test(location.hostname)) {
+      if (typeof ServiceWorkerContainer !== 'undefined' && ServiceWorkerContainer.prototype) {
+        const blockedRegister = () =>
+          Promise.reject(new DOMException('ServiceWorker disabled in desktop client', 'SecurityError'));
+        try {
+          Object.defineProperty(ServiceWorkerContainer.prototype, 'register', {
+            value: blockedRegister,
+            writable: true,
+            configurable: true,
+          });
+        } catch {
+          ServiceWorkerContainer.prototype.register = blockedRegister;
+        }
+      }
+      if ('serviceWorker' in navigator && navigator.serviceWorker) {
+        navigator.serviceWorker
+          .getRegistrations?.()
+          ?.then((regs) => {
+            for (const reg of regs) {
+              reg.unregister().catch(() => {});
+            }
+          })
+          .catch(() => {});
+        try {
+          navigator.serviceWorker.register = () =>
+            Promise.reject(new DOMException('ServiceWorker disabled in desktop client', 'SecurityError'));
+        } catch {}
+      }
+    }
+  } catch {}
+
   if (window !== window.top) return;
   if (window.__betterFacebookBooted) return;
   window.__betterFacebookBooted = true;
+
+  // Request persistent storage so Chromium's QuotaManager never evicts Messenger's E2EE
+  // IndexedDB databases (`messenger_web_ebdb_v1_*`, `messenger_web_signal_v3_*`) under disk pressure.
+  try {
+    if (/(?:^|\.)(?:facebook|messenger)\.com$/i.test(location.hostname)) {
+      navigator.storage?.persisted?.()?.then((already) => {
+        if (!already) navigator.storage?.persist?.()?.catch?.(() => {});
+      })?.catch?.(() => {});
+    }
+  } catch {}
+
+  const MESSENGER_THREAD_SELECTOR =
+    'a[href*="/messages/e2ee/t/"], a[href*="/messages/t/"], a[href*="/messages/archived/t/"], a[href*="/messages/requests/t/"], a[href*="/messages/filtered/t/"]';
 
   function openStartupMessengerThread() {
     const requested = window.__BF_STARTUP_MESSENGER_THREAD__;
@@ -25,31 +76,52 @@
     }
 
     const inboxUrl = location.href;
-    const deadline = Date.now() + 16000;
+    const deadline = Date.now() + 14000;
     const matches = url => url.origin === target.origin &&
       normPath(url.pathname) === normPath(target.pathname) &&
       url.search === target.search && url.hash === target.hash;
     let linkReadyAt = 0;
+    let inboxPopulatedAt = 0;
+    function openNativeFallback() {
+      const fallback = new URL(target);
+      fallback.hash = '__bf_native_messenger_thread';
+      location.replace(fallback.href);
+    }
     function followThreadLink() {
       if (location.href !== inboxUrl) return;
       if (Date.now() >= deadline) {
-        // If Meta hasn't rendered this thread, allow one native load of the original URL.
-        const fallback = new URL(target);
-        fallback.hash = '__bf_native_messenger_thread';
-        location.replace(fallback.href);
+        openNativeFallback();
         return;
       }
-      const link = document.readyState !== 'loading' &&
-        [...document.querySelectorAll('a[href*="/messages/e2ee/t/"]')].find(anchor => {
-          if (!anchor.getClientRects().length || !['', '_self'].includes(anchor.target)) return false;
-          try {
-            return matches(new URL(anchor.href, location.href));
-          } catch {
-            return false;
+      const visibleThreadLinks = document.readyState !== 'loading'
+        ? [...document.querySelectorAll(MESSENGER_THREAD_SELECTOR)].filter(
+            anchor => anchor.getClientRects().length && ['', '_self'].includes(anchor.target)
+          )
+        : [];
+      const link = visibleThreadLinks.find(anchor => {
+        try {
+          return matches(new URL(anchor.href, location.href));
+        } catch {
+          return false;
+        }
+      });
+      if (!link) {
+        linkReadyAt = 0;
+        // If the inbox has already hydrated 5+ other threads and our target isn't in the top list
+        // (e.g., older chat, archived, or message request), don't waste 14s waiting; use native fallback.
+        if (visibleThreadLinks.length >= 5) {
+          if (!inboxPopulatedAt) inboxPopulatedAt = Date.now();
+          else if (Date.now() - inboxPopulatedAt >= 3200) {
+            openNativeFallback();
+            return;
           }
-        });
-      if (!link) linkReadyAt = 0;
-      else if (!linkReadyAt) linkReadyAt = Date.now() + 3500;
+        }
+      } else {
+        inboxPopulatedAt = 0;
+        if (!linkReadyAt) {
+          linkReadyAt = Date.now() + (document.readyState === 'complete' ? 1500 : 2400);
+        }
+      }
       // Messenger may render the row before its encrypted history worker is ready.
       const ready = link && Date.now() >= linkReadyAt;
       if (ready) {
@@ -63,32 +135,12 @@
           window.removeEventListener('click', blockUnhydratedLink);
         }
       }
-      if (location.href === inboxUrl) setTimeout(followThreadLink, ready ? 1800 : 250);
+      if (location.href === inboxUrl) setTimeout(followThreadLink, ready ? 800 : 250);
     }
     setTimeout(followThreadLink, 250);
   }
 
   openStartupMessengerThread();
-
-  // Disable Facebook's `sw?s=push` Service Worker in embedded WebView2: when active, it intercepts
-  // `/static_resources/webworker/init_script/?worker_type=MODULE` (`$__swbundle__MAWMainV4WebWorkerBundle`)
-  // and deadlocks Messenger's E2EE Module WebWorker bootstrap with 10s timeouts on subsequent launches.
-  // Do NOT delete the cached worker bundle from AsyncStorage: that forces a cold network fetch on
-  // every launch, which made E2EE look "stuck" and pushed people into resetting their PIN.
-  try {
-    if ('serviceWorker' in navigator && navigator.serviceWorker) {
-      navigator.serviceWorker
-        .getRegistrations?.()
-        ?.then((regs) => {
-          for (const reg of regs) {
-            reg.unregister().catch(() => {});
-          }
-        })
-        .catch(() => {});
-      navigator.serviceWorker.register = () =>
-        Promise.reject(new DOMException('ServiceWorker disabled in desktop client', 'SecurityError'));
-    }
-  } catch {}
 
   // Messenger's Secure Storage owns the `maw_eb_has_restored_in_current_session*` flags and its
   // recovery state. Earlier builds guessed at database names (`recovery_code_v1_*`), which never
@@ -272,7 +324,9 @@
     if (typeof NativeIO === 'function') {
       const mountedFeedTargets = new WeakSet();
       window.IntersectionObserver = function BetterFbIntersectionObserver(callback, options) {
-        if (typeof callback !== 'function') return new NativeIO(callback, options);
+        if (typeof callback !== 'function' || isMessengerPath(location.pathname) || location.hostname.includes('messenger.com')) {
+          return new NativeIO(callback, options);
+        }
         const isViewportObserver =
           !options?.root || options.root === document || options.root === document.documentElement;
 
@@ -483,13 +537,35 @@
   };
 
   window.__bfOnSuspend = () => {
+    const onMessenger = isMessengerPage();
     document.querySelectorAll('video, audio').forEach((m) => {
-      try { m.pause(); } catch {}
+      try {
+        // Never mute or pause live WebRTC call streams or Messenger voice notes/ringtones on minimize.
+        if (m.srcObject) return;
+        if (onMessenger && m.tagName === 'AUDIO') return;
+        m.pause();
+      } catch {}
     });
   };
 
   function isFacebookWebHost(host) {
     return /^(?:www\.|web\.)?facebook\.com$/i.test(String(host || ''));
+  }
+
+  function isMessengerPath(pathname) {
+    const p = normPath(pathname);
+    return p === '/messages' || p.startsWith('/messages/');
+  }
+
+  function getPinnedFbHost() {
+    const raw = String(cfg.preferredFbOrigin || '').trim().toLowerCase();
+    if (raw === 'https://web.facebook.com' || raw === 'web.facebook.com') {
+      return 'web.facebook.com';
+    }
+    if (raw === 'https://www.facebook.com' || raw === 'www.facebook.com') {
+      return 'www.facebook.com';
+    }
+    return isFacebookWebHost(location.hostname) ? location.hostname : 'www.facebook.com';
   }
 
   function normalizeFbUrl(targetUrl) {
@@ -499,10 +575,21 @@
     } catch {
       return null;
     }
-    if (isFacebookWebHost(location.hostname) && isFacebookWebHost(parsed.hostname)) {
-      parsed.hostname = location.hostname;
+    if (isFacebookWebHost(parsed.hostname)) {
+      parsed.hostname = getPinnedFbHost();
     }
     return parsed;
+  }
+
+  function openCleanMessengerUrl(targetHref) {
+    const normalized = normalizeFbUrl(targetHref);
+    const dest = normalized ? normalized.href : targetHref;
+    const req = invoke('open_messenger_route', { url: dest });
+    if (req && typeof req.catch === 'function') {
+      req.catch(() => location.assign(dest));
+    } else {
+      location.assign(dest);
+    }
   }
 
   function normPath(pathname) {
@@ -534,11 +621,14 @@
     // so Messenger's E2EE WebWorker initializes cleanly instead of reusing a Home-tab worker,
     // and when entering /friends so Facebook's left Friends sidebar hydrates reliably.
     const enteringMessenger =
-      (targetPath === '/messages' || targetPath.startsWith('/messages/')) &&
-      !normPath(location.pathname).startsWith('/messages');
+      isMessengerPath(targetPath) && !isMessengerPath(location.pathname);
     const enteringFriends =
       isFriendsSectionPath(targetPath) && !isFriendsSectionPath(location.pathname);
-    if (enteringMessenger || enteringFriends) {
+    if (enteringMessenger) {
+      openCleanMessengerUrl(parsed.href);
+      return;
+    }
+    if (enteringFriends) {
       location.assign(parsed.href);
       return;
     }
@@ -709,23 +799,46 @@
       invoke('open_external_url', { url: resolved.href })?.catch(() => {});
       return;
     }
-    // Facebook's desktop SPA router leaves the left Friends / Friend Requests sidebar blank when
-    // deep-linking into /friends* from Notifications or other tabs; do a clean load.
+    // Intercept plain clicks on internal Facebook links to preserve origin pinning and clean loads.
     if (
       event.type === 'click' &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.shiftKey &&
       !event.altKey &&
-      isFacebookWebHost(resolved.hostname) &&
-      isFriendsSectionPath(resolved.pathname) &&
-      !isFriendsSectionPath(location.pathname)
+      isFacebookWebHost(resolved.hostname)
     ) {
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      const targetUrl = normalizeFbUrl(resolved.href);
-      location.assign((targetUrl || resolved).href);
+      // Entering Messenger from another Facebook tab (Notifications, Profile, Marketplace, Posts):
+      // always boot a clean Messenger WebView2 session on the pinned origin so E2EE workers never collide.
+      if (isMessengerPath(resolved.pathname) && !isMessengerPath(location.pathname) && !isAuthScreen()) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        openCleanMessengerUrl(resolved.href);
+        return;
+      }
+      // Facebook's desktop SPA router leaves the left Friends / Friend Requests sidebar blank when
+      // deep-linking into /friends* from Notifications or other tabs; do a clean load.
+      if (isFriendsSectionPath(resolved.pathname) && !isFriendsSectionPath(location.pathname)) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        const targetUrl = normalizeFbUrl(resolved.href);
+        location.assign((targetUrl || resolved).href);
+        return;
+      }
+      // Prevent cross-origin www <-> web drift on non-auth links, which splits per-origin IndexedDB.
+      const pinnedHost = getPinnedFbHost();
+      const isAuthPath = /^\/(?:login|checkpoint|recover|two_step_verification|authentication|reg|oauth)(?:\/|$|\.)/i.test(
+        resolved.pathname
+      );
+      if (!isAuthPath && resolved.hostname.toLowerCase() !== pinnedHost.toLowerCase()) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        const targetUrl = normalizeFbUrl(resolved.href);
+        location.assign((targetUrl || resolved).href);
+      }
     }
   }
 
@@ -976,7 +1089,7 @@
               null);
       if (vid) {
         const vSrc = vid.currentSrc || vid.getAttribute('src') || '';
-        if (vSrc && vSrc.startsWith('http')) {
+        if (vSrc && (vSrc.startsWith('http') || vSrc.startsWith('blob:'))) {
           items.push({
             label: 'Save Video',
             action: () => triggerMediaDownload(vSrc, 'facebook-video.mp4'),
@@ -1821,85 +1934,66 @@
 
   let e2eeStuckSince = 0;
   let e2eeHelperDismissedPath = '';
+  let e2eeHelperMode = '';
+  let messengerReconnectSince = 0;
+  let lastOnlineAt = 0;
+  let lastWakeAt = 0;
+  let lastHeartbeatAt = Date.now();
+
+  const MESSENGER_DISCONNECTED_RE =
+    /\b(?:waiting for network|no internet connection|unable to connect|trying to reconnect|connecting(?:\.\.\.|…)|you(?:'re|’re| are) offline)\b/i;
+  const MESSENGER_ERROR_RE =
+    /\b(?:messages couldn['’]t be loaded|unable to load messages|couldn['’]t load (?:messages|chat|conversation)|something went wrong)\b/i;
+
+  window.addEventListener('offline', () => {
+    if (isMessengerPage()) syncE2eeStuckHelper(false);
+  });
+  window.addEventListener('online', () => {
+    lastOnlineAt = Date.now();
+    messengerReconnectSince = 0;
+    if (isMessengerPage()) {
+      e2eeHelperDismissedPath = '';
+      syncE2eeStuckHelper(false);
+    }
+  });
 
   function removeE2eeHelper() {
     document.getElementById('bf-e2ee-helper')?.remove();
+    e2eeHelperMode = '';
   }
 
-  function syncE2eeStuckHelper(auth = isAuthScreen()) {
-    if (!isMessengerPage(auth)) {
-      e2eeStuckSince = 0;
-      e2eeHelperDismissedPath = '';
-      removeE2eeHelper();
-      return;
-    }
+  function renderE2eeHelper(mode, curPath, messageText, primaryLabel) {
+    const existing = document.getElementById('bf-e2ee-helper');
+    if (existing && e2eeHelperMode === mode) return;
+    removeE2eeHelper();
+    if (!document.body) return;
 
-    const curPath = location.pathname;
-    if (e2eeHelperDismissedPath && e2eeHelperDismissedPath === curPath) {
-      removeE2eeHelper();
-      return;
-    }
+    e2eeHelperMode = mode;
+    const box = document.createElement('div');
+    box.id = 'bf-e2ee-helper';
+    box.setAttribute('role', 'status');
 
-    const main = document.querySelector('[role="main"]');
-    const onE2eePath = curPath.includes('/messages/e2ee');
-    const dialogs = Array.from(document.querySelectorAll(MODAL)).filter(
-      (el) => el.getClientRects().length > 0
-    );
-    const hasReadyDialog = dialogs.some((d) => {
-      if (d.querySelector('input, textarea, img, video, [aria-label*="Download" i], [aria-label="Close" i]')) {
-        return true;
-      }
-      const txtLen = (d.textContent || '').trim().length;
-      const hasDlgLoader = !!d.querySelector(
-        '[role="progressbar"], [data-visualcompletion="loading-state"], [aria-busy="true"]'
-      );
-      return txtLen > 24 && !hasDlgLoader;
-    });
-    const hasStuckDialog = dialogs.length > 0 && !hasReadyDialog;
-    const hasLoader = !!main?.querySelector(
-      '[role="progressbar"], [data-visualcompletion="loading-state"], [aria-busy="true"]'
-    );
-    const hasMessages = !!main?.querySelector(
-      '[data-scope="messages_table"], [aria-label*="Messages in conversation" i] [role="row"], [role="log"] [role="listitem"], [aria-label^="React with " i]'
-    );
-    const hasIdleEmptyPane =
-      !onE2eePath && !hasStuckDialog && /no chats selected/i.test(main?.textContent || '');
+    const label = document.createElement('span');
+    label.textContent = messageText;
+    box.append(label);
 
-    if (
-      hasReadyDialog ||
-      hasIdleEmptyPane ||
-      (hasMessages && !hasStuckDialog) ||
-      (!hasLoader && !hasStuckDialog) ||
-      (!onE2eePath && !main && !hasStuckDialog)
-    ) {
-      e2eeStuckSince = 0;
-      removeE2eeHelper();
-      return;
-    }
-
-    if (!e2eeStuckSince) {
-      e2eeStuckSince = Date.now();
-      return;
-    }
-    // Give Meta's E2EE WebWorker enough time (60s) to finish cold decryption. The old 22s
-    // threshold fired on a perfectly healthy slow cold start and pushed people into resetting.
-    if (Date.now() - e2eeStuckSince < 60000) return;
-
-    if (!document.getElementById('bf-e2ee-helper') && document.body) {
-      const box = document.createElement('div');
-      box.id = 'bf-e2ee-helper';
-      box.setAttribute('role', 'status');
-
-      const label = document.createElement('span');
-      label.textContent = 'Encrypted chat taking unusually long?';
-
+    if (mode !== 'offline') {
       const reloadBtn = document.createElement('button');
       reloadBtn.type = 'button';
       reloadBtn.className = 'bf-e2ee-repair';
-      reloadBtn.textContent = 'Reload';
+      reloadBtn.textContent = primaryLabel || 'Reload';
       reloadBtn.onclick = () => {
         reloadBtn.disabled = true;
-        location.reload();
+        reloadBtn.textContent = mode === 'network' ? 'Reconnecting…' : 'Reloading…';
+        const req = invoke('restart_messenger_session', {
+          url: location.href,
+          fullRepair: false,
+        });
+        if (req && typeof req.catch === 'function') {
+          req.catch(() => location.reload());
+        } else {
+          location.reload();
+        }
       };
 
       let repairArmed = false;
@@ -1928,27 +2022,153 @@
         repairBtn.classList.remove('armed');
         repairBtn.disabled = true;
         repairBtn.textContent = 'Repairing…';
-        invoke('repair_messenger_e2ee')?.catch(() => {
-          repairBtn.disabled = false;
-          repairBtn.textContent = 'Repair Messenger';
+        invoke('restart_messenger_session', { url: location.href, fullRepair: true })?.catch(() => {
+          invoke('repair_messenger_e2ee')?.catch(() => {
+            repairBtn.disabled = false;
+            repairBtn.textContent = 'Repair Messenger';
+          });
         });
       };
 
-      const dismissBtn = document.createElement('button');
-      dismissBtn.type = 'button';
-      dismissBtn.className = 'bf-e2ee-dismiss';
-      dismissBtn.title = 'Dismiss';
-      dismissBtn.setAttribute('aria-label', 'Dismiss');
-      dismissBtn.innerHTML =
-        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-      dismissBtn.onclick = () => {
-        e2eeHelperDismissedPath = curPath;
-        removeE2eeHelper();
-      };
-
-      box.append(label, reloadBtn, repairBtn, dismissBtn);
-      document.body.appendChild(box);
+      box.append(reloadBtn, repairBtn);
     }
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'bf-e2ee-dismiss';
+    dismissBtn.title = 'Dismiss';
+    dismissBtn.setAttribute('aria-label', 'Dismiss');
+    dismissBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+    dismissBtn.onclick = () => {
+      e2eeHelperDismissedPath = curPath;
+      removeE2eeHelper();
+    };
+
+    box.append(dismissBtn);
+    document.body.appendChild(box);
+  }
+
+  function hasMessengerStatusText(regex) {
+    for (const el of document.querySelectorAll('[role="alert"], [role="status"], [role="banner"]')) {
+      if (el.id === 'bf-e2ee-helper' || el.id === 'bf-composer-status' || el.closest('[data-bf-masthead="1"]')) {
+        continue;
+      }
+      if (el.getClientRects().length === 0) continue;
+      const txt = (el.textContent || '').trim();
+      if (txt.length > 0 && txt.length < 240 && regex.test(txt)) return true;
+    }
+    return false;
+  }
+
+  function syncE2eeStuckHelper(auth = isAuthScreen()) {
+    if (!isMessengerPage(auth)) {
+      e2eeStuckSince = 0;
+      messengerReconnectSince = 0;
+      e2eeHelperDismissedPath = '';
+      removeE2eeHelper();
+      return;
+    }
+
+    const curPath = location.pathname;
+    if (e2eeHelperDismissedPath && e2eeHelperDismissedPath === curPath) {
+      removeE2eeHelper();
+      return;
+    }
+
+    // 1. Offline detection: never suggest Repair while internet is down.
+    if (navigator.onLine === false) {
+      e2eeStuckSince = 0;
+      messengerReconnectSince = 0;
+      renderE2eeHelper('offline', curPath, 'You’re offline. Messenger will reconnect when internet returns.');
+      return;
+    }
+
+    const now = Date.now();
+    const main = document.querySelector('[role="main"]');
+    const nav = document.querySelector('[role="navigation"]');
+    const onE2eePath = curPath.includes('/messages/e2ee');
+    const onThreadPath = /\/messages\/(?:(?:e2ee|archived|requests|filtered)\/)?t\/[^/]+/i.test(curPath);
+
+    // 2. Network reconnect / sleep-wake stuck detection ("Connecting..." / "Waiting for network" while online).
+    const disconnectedBanner = hasMessengerStatusText(MESSENGER_DISCONNECTED_RE);
+    if (disconnectedBanner) {
+      if (!messengerReconnectSince) messengerReconnectSince = now;
+      const recentRecovery = now - lastOnlineAt < 25000 || now - lastWakeAt < 25000;
+      const waitMs = recentRecovery ? 12000 : 20000;
+      if (now - messengerReconnectSince >= waitMs) {
+        renderE2eeHelper('network', curPath, 'Messenger is having trouble reconnecting.', 'Reconnect');
+        return;
+      }
+    } else {
+      messengerReconnectSince = 0;
+    }
+
+    // 3. Explicit Messenger load/sync error banner inside main pane.
+    const mainText = (main?.textContent || '').slice(0, 600);
+    const hasExplicitError =
+      hasMessengerStatusText(MESSENGER_ERROR_RE) || MESSENGER_ERROR_RE.test(mainText);
+    if (hasExplicitError) {
+      if (!e2eeStuckSince) {
+        e2eeStuckSince = now;
+        return;
+      }
+      if (now - e2eeStuckSince >= 6000) {
+        renderE2eeHelper('error', curPath, 'Messenger couldn’t finish loading this chat.', 'Reload');
+      }
+      return;
+    }
+
+    const dialogs = Array.from(document.querySelectorAll(MODAL)).filter(
+      (el) => el.getClientRects().length > 0
+    );
+    const hasReadyDialog = dialogs.some((d) => {
+      if (d.querySelector('input, textarea, img, video, [aria-label*="Download" i], [aria-label="Close" i]')) {
+        return true;
+      }
+      const txtLen = (d.textContent || '').trim().length;
+      const hasDlgLoader = !!d.querySelector(
+        '[role="progressbar"], [data-visualcompletion="loading-state"], [aria-busy="true"]'
+      );
+      return txtLen > 24 && !hasDlgLoader;
+    });
+    const hasStuckDialog = dialogs.length > 0 && !hasReadyDialog;
+    const hasLoader = !!main?.querySelector(
+      '[role="progressbar"], [data-visualcompletion="loading-state"], [aria-busy="true"]'
+    );
+    const hasSidebarLoader =
+      !!nav?.querySelector('[role="progressbar"], [data-visualcompletion="loading-state"], [aria-busy="true"]') &&
+      !nav?.querySelector(MESSENGER_THREAD_SELECTOR);
+    const hasMessages = !!main?.querySelector(
+      '[data-scope="messages_table"], [aria-label*="Messages in conversation" i] [role="row"], [role="log"] [role="listitem"], [aria-label^="React with " i]'
+    );
+    const hasComposer = !!main?.querySelector('[role="textbox"][contenteditable="true"]');
+    const hasBlankThreadPane =
+      onThreadPath && !hasMessages && !hasComposer && !hasReadyDialog && mainText.trim().length < 40;
+    const hasIdleEmptyPane =
+      !onE2eePath && !onThreadPath && !hasStuckDialog && !hasSidebarLoader && /no chats selected/i.test(mainText);
+
+    if (
+      hasReadyDialog ||
+      hasIdleEmptyPane ||
+      (hasMessages && !hasStuckDialog && !hasSidebarLoader) ||
+      (!hasLoader && !hasStuckDialog && !hasSidebarLoader && !hasBlankThreadPane) ||
+      (!onE2eePath && !onThreadPath && !main && !hasStuckDialog && !hasSidebarLoader)
+    ) {
+      e2eeStuckSince = 0;
+      removeE2eeHelper();
+      return;
+    }
+
+    if (!e2eeStuckSince) {
+      e2eeStuckSince = now;
+      return;
+    }
+    // Give Meta's E2EE WebWorker enough time (60s) to finish cold decryption. The old 22s
+    // threshold fired on a perfectly healthy slow cold start and pushed people into resetting.
+    if (now - e2eeStuckSince < 60000) return;
+
+    renderE2eeHelper('e2ee', curPath, 'Encrypted chat taking unusually long?', 'Reload');
   }
 
   function isScrollableOrTallContainer(el, rect, vh) {
@@ -1961,7 +2181,10 @@
     return false;
   }
 
-  function enforceEdgeToEdgeLayout(auth) {
+  let lastEdgeLayoutSig = '';
+  let lastEdgeLayoutFrames = [];
+
+  function enforceEdgeToEdgeLayout(auth, force = false) {
     if (auth) return;
 
     // Always force --header-height: 0px directly on ancestors of [role="main"] & [role="navigation"]
@@ -2000,6 +2223,8 @@
     }
 
     if (!isMessengerPage(auth)) {
+      lastEdgeLayoutSig = '';
+      lastEdgeLayoutFrames = [];
       document
         .querySelectorAll('[data-bf-edge-frame], [data-bf-edge-structure], [data-bf-edge-divider]')
         .forEach((el) => {
@@ -2014,6 +2239,16 @@
     // while strictly skipping scrollable containers, fixed/absolute overlays, and media lightboxes.
     const vh = window.innerHeight;
     if (vh < 200) return;
+
+    const edgeSig = `${window.innerWidth}x${vh}|${location.pathname}`;
+    if (
+      !force &&
+      edgeSig === lastEdgeLayoutSig &&
+      lastEdgeLayoutFrames.length > 0 &&
+      lastEdgeLayoutFrames.every((el) => el.isConnected && el.hasAttribute('data-bf-edge-frame'))
+    ) {
+      return;
+    }
 
     const root = document.querySelector('[id^="mount_"]') || document.body;
     if (!root) return;
@@ -2114,6 +2349,8 @@
         if (!el.hasAttribute(attr)) el.setAttribute(attr, '1');
       }
     }
+    lastEdgeLayoutSig = edgeSig;
+    lastEdgeLayoutFrames = Array.from(frames);
   }
 
   function clearMessengerMediaViewerTags() {
@@ -2708,7 +2945,7 @@
             lastProfileMessageClickAt = 0;
             const resolved = normalizeFbUrl(openLink.href || href);
             if (resolved) {
-              location.assign(resolved.href);
+              openCleanMessengerUrl(resolved.href);
               return;
             }
           }
@@ -2770,27 +3007,33 @@
 
   function syncWebNotificationToasts(auth = isAuthScreen()) {
     if (auth) return;
+    const onMessenger = isMessengerPage(auth);
     const vh = window.innerHeight || 720;
     const candidates = new Set();
 
-    for (const el of document.querySelectorAll(
-      '[aria-label*="New notification" i], [aria-label*="New message" i], [role="alert"], [role="status"], [role="dialog"]'
-    )) {
+    const selector = onMessenger
+      ? '[aria-label*="New notification" i], [role="alert"], [role="status"], [role="dialog"]'
+      : '[aria-label*="New notification" i], [aria-label*="New message" i], [role="alert"], [role="status"], [role="dialog"]';
+    for (const el of document.querySelectorAll(selector)) {
+      if (el.matches('button, [role="button"], a')) continue;
+      if (el.closest('[role="main"], [role="navigation"], [data-bf-masthead="1"], [data-bf-media-viewer="1"], #bf-composer-status, #bf-e2ee-helper')) {
+        continue;
+      }
       candidates.add(el);
     }
 
-    // Hide unlabeled bottom-left fixed "New notification" / "New message" web cards
-    for (const el of document.querySelectorAll('span, h2, h3, h4, div')) {
-      if (el.childElementCount > 0) continue;
-      const t = (el.textContent || '').trim();
-      if (t !== 'New notification' && t !== 'New message') continue;
-      if (el.closest('[role="main"], [role="navigation"], [data-bf-masthead="1"], [data-bf-toast-notif="1"]')) continue;
-      let cur = el.parentElement;
-      for (let up = 0; up < 8 && cur && cur !== document.body; up++, cur = cur.parentElement) {
-        if (cur.id?.startsWith('mount_') || cur.querySelector('[role="main"], [data-bf-masthead="1"]')) break;
-        const r = cur.getBoundingClientRect();
-        if (r.width >= 180 && r.width <= 480 && r.height >= 44 && r.height <= 260) {
-          candidates.add(cur);
+    // Only check shallow top-level toast portals outside [role="main"] (never scan all 10k DOM nodes in Messenger).
+    const mountRoot = document.querySelector('[id^="mount_"]');
+    const portalHosts = [document.body, mountRoot].filter(Boolean);
+    for (const host of portalHosts) {
+      for (const child of host.children) {
+        if (child.nodeType !== 1 || child.matches('[role="main"], [role="navigation"], [data-bf-masthead="1"], #bf-composer-status, #bf-e2ee-helper')) {
+          continue;
+        }
+        if (child.querySelector('[role="main"], [role="navigation"]')) continue;
+        const text = (child.textContent || '').trim();
+        if (text.length > 0 && text.length < 360 && /\bNew notification\b|\bNew message\b/i.test(text)) {
+          candidates.add(child);
         }
       }
     }
@@ -2798,21 +3041,28 @@
     for (const el of candidates) {
       if (!el?.isConnected) continue;
       if (typeof el.id === 'string' && el.id.startsWith('bf-')) continue;
+      if (el.matches('button, [role="button"], a')) continue;
       if (el.closest('[role="main"], [role="navigation"], [data-bf-masthead="1"], [data-bf-media-viewer="1"], #bf-composer-status, #bf-e2ee-helper')) {
         continue;
       }
       if (el.querySelector('[role="main"], input, textarea, [contenteditable="true"], video')) continue;
       if (isNotificationsDialog(el)) continue;
 
+      const txt = (el.textContent || '').trim();
+      if (onMessenger && (MESSENGER_DISCONNECTED_RE.test(txt) || MESSENGER_ERROR_RE.test(txt) || /\b(?:pin|encrypted|end-to-end|restore|secure storage)\b/i.test(txt))) {
+        continue;
+      }
+
       const aria = el.getAttribute('aria-label') || '';
-      const explicitLabel = /new notification|new message/i.test(aria);
+      const explicitLabel = onMessenger
+        ? /new notification/i.test(aria)
+        : /new notification|new message/i.test(aria);
       const r = el.getBoundingClientRect();
       if (!explicitLabel && !el.hasAttribute('data-bf-toast-notif')) {
         if (r.width < 180 || r.width > 480 || r.height < 44 || r.height > 260) continue;
         if (r.left > 180 || r.bottom < vh - 220) continue;
       }
 
-      const txt = (el.textContent || '').trim();
       const hasNotifHeader = /\bNew notification\b|\bNew message\b/i.test(txt);
       const hasNotifLink = !!el.querySelector(
         'a[href*="notif_id="], a[href*="notif_t="], a[href*="/notifications"], a[href*="/messages/"], a[href*="/posts/"], a[href*="/permalink"], a[href*="/photo"], a[href*="/groups/"], a[href*="/friends/"]'
@@ -2895,7 +3145,7 @@
       try {
         syncStoryWidth();
         scheduleMasonryLayout(false);
-        enforceEdgeToEdgeLayout(auth);
+        enforceEdgeToEdgeLayout(auth, true);
         syncMessengerMediaViewer(auth);
         syncDockedNotifsRail(auth);
         syncWideScreenLayout(auth);
@@ -4580,7 +4830,24 @@
     lastAuth = auth;
     lastUrl = location.href;
 
-    // Fallback when Facebook uses JS pushState (instead of an <a> click) to enter /friends*.
+    // Fallback when Facebook uses JS pushState (instead of an <a> click) to enter /messages* or /friends*.
+    if (prevUrl && routeChanged && !auth && isMessengerPath(location.pathname)) {
+      let prevPath = '';
+      try { prevPath = new URL(prevUrl).pathname; } catch {}
+      if (!isMessengerPath(prevPath)) {
+        const key = '__bf_msg_reopen';
+        let recent = false;
+        try {
+          const last = JSON.parse(sessionStorage.getItem(key) || 'null');
+          recent = !!(last && last.href === location.href && Date.now() - last.at < 6000);
+          if (!recent) sessionStorage.setItem(key, JSON.stringify({ href: location.href, at: Date.now() }));
+        } catch {}
+        if (!recent) {
+          openCleanMessengerUrl(location.href);
+          return;
+        }
+      }
+    }
     if (prevUrl && routeChanged && !auth && isFriendsSectionPath(location.pathname)) {
       let prevPath = '';
       try { prevPath = new URL(prevUrl).pathname; } catch {}
@@ -4605,7 +4872,7 @@
     syncViewerCloseOverlay();
     syncAuthPersonalization(auth);
     syncMessengerMediaViewer(auth);
-    enforceEdgeToEdgeLayout(auth);
+    enforceEdgeToEdgeLayout(auth, routeChanged);
     syncE2eeStuckHelper(auth);
 
     const main = document.querySelector('[role="main"]');
@@ -4701,6 +4968,13 @@
   let tick = 0;
 
   function heartbeat() {
+    const now = Date.now();
+    if (now - lastHeartbeatAt > 60000) {
+      // Laptop sleep/hibernate resume detected: arm Messenger reconnect watchdog.
+      lastWakeAt = now;
+      messengerReconnectSince = 0;
+    }
+    lastHeartbeatAt = now;
     if (document.hidden) return;
     if (
       location.href !== lastUrl ||

@@ -39,12 +39,29 @@ jobs:
       - name: Resolve Rotator version
         shell: pwsh
         run: |
-          $pkg = Get-Content "apps/betterfacebook/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
-          $baseVer = $pkg.version
-          $rotatorVer = "$baseVer-rotator.$env:GITHUB_RUN_NUMBER"
-          "BF_BASE_VERSION=$baseVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $curRel = if (Test-Path "apps/betterfacebook/BETTERFACEBOOK_RELEASE") {
+            [int](Get-Content "apps/betterfacebook/BETTERFACEBOOK_RELEASE" -Raw).Trim()
+          } else {
+            5
+          }
+          $nextRel = $curRel + 1
+          $seq = 1
+          try {
+            $prevJson = Invoke-RestMethod -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/download/betterfacebook-rotator/update.json" -TimeoutSec 10
+            $prevVer = [string]$prevJson.version
+            if ($prevVer -match "^$nextRel-rotator\.([0-9]+)$") {
+              $seq = [int]$Matches[1] + 1
+            }
+          } catch {}
+          $seqPad = "{0:D2}" -f $seq
+          $rotatorVer = "$nextRel-rotator.$seqPad"
+          $rotatorLabel = "Rotator $nextRel-$seqPad"
+          $verCode = ($nextRel * 1000) + $seq
+          "BF_TARGET_RELEASE=$nextRel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_ROTATOR_VERSION=$rotatorVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Output "Building BetterFacebook Rotator $rotatorVer"
+          "BF_ROTATOR_LABEL=$rotatorLabel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_VERSION_CODE=$verCode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Building BetterFacebook $rotatorLabel (version=$rotatorVer, code=$verCode)"
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -56,6 +73,10 @@ jobs:
 
       - name: Build BetterFacebook Windows installer
         working-directory: apps/betterfacebook
+        env:
+          BF_BUILD_VERSION: ${{ env.BF_ROTATOR_VERSION }}
+          BF_BUILD_LABEL: ${{ env.BF_ROTATOR_LABEL }}
+          BF_VERSION_CODE: ${{ env.BF_VERSION_CODE }}
         run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
 
       - name: Stage Rotator assets
@@ -80,7 +101,9 @@ jobs:
           $hashLines | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
           $meta = [ordered]@{
             version = $env:BF_ROTATOR_VERSION
-            baseVersion = $env:BF_BASE_VERSION
+            displayLabel = $env:BF_ROTATOR_LABEL
+            targetRelease = [int]$env:BF_TARGET_RELEASE
+            versionCode = [int]$env:BF_VERSION_CODE
             runNumber = [int]$env:GITHUB_RUN_NUMBER
             commit = $env:GITHUB_SHA
             sha256 = $exeHash
@@ -102,7 +125,7 @@ jobs:
         with:
           tag_name: betterfacebook-rotator
           target_commitish: ${{ github.sha }}
-          name: BetterFacebook Rotator (${{ env.BF_ROTATOR_VERSION }})
+          name: BetterFacebook Rotator (${{ env.BF_ROTATOR_LABEL }})
           draft: false
           prerelease: true
           make_latest: "false"
@@ -113,7 +136,7 @@ jobs:
             out/SHA256SUMS.txt
             out/update.json
           body: |
-            Rolling development build for **BetterFacebook** (`${{ env.BF_ROTATOR_VERSION }}`).
+            Rolling development build for **BetterFacebook** (**${{ env.BF_ROTATOR_LABEL }}**, `${{ env.BF_ROTATOR_VERSION }}`).
 
             [GitHub Actions run ${{ github.run_id }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) built commit `${{ github.sha }}`.
 

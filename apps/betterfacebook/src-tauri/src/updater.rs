@@ -3,18 +3,24 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const CURRENT_VERSION: &str = env!("BF_BUILD_VERSION");
+pub const CURRENT_BUILD_LABEL: &str = env!("BF_BUILD_LABEL");
+const CURRENT_VERSION_CODE_STR: &str = env!("BF_VERSION_CODE");
 const UPDATE_META_URL: &str =
-    "https://github.com/JmDemisana/maru-tauri-projects/releases/download/betterfacebook-latest/update.json";
+    "https://github.com/JmDemisana/maru-desktop-projects/releases/download/betterfacebook-latest/update.json";
 const UPDATE_EXE_URL: &str =
-    "https://github.com/JmDemisana/maru-tauri-projects/releases/download/betterfacebook-latest/BetterFacebook-latest-x64-setup.exe";
+    "https://github.com/JmDemisana/maru-desktop-projects/releases/download/betterfacebook-latest/BetterFacebook-latest-x64-setup.exe";
 pub const RELEASES_URL: &str =
-    "https://github.com/JmDemisana/maru-tauri-projects/releases/tag/betterfacebook-latest";
+    "https://github.com/JmDemisana/maru-desktop-projects/releases/tag/betterfacebook-latest";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteUpdateMeta {
     version: String,
+    #[serde(default)]
+    display_label: String,
+    #[serde(default)]
+    version_code: u64,
     #[serde(default)]
     tag: String,
     #[serde(default)]
@@ -27,7 +33,9 @@ struct RemoteUpdateMeta {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheckResult {
     pub current_version: String,
+    pub current_label: String,
     pub latest_version: String,
+    pub latest_label: String,
     pub has_update: bool,
     pub tag: String,
     pub sha256: String,
@@ -36,9 +44,52 @@ pub struct UpdateCheckResult {
     pub release_url: String,
 }
 
-fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
-    let core = raw
-        .trim()
+fn current_version_code() -> u64 {
+    CURRENT_VERSION_CODE_STR.parse::<u64>().unwrap_or(0)
+}
+
+fn parse_release_version(raw: &str) -> Option<(u8, u64, u64, u64)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    // "Release 6" or "r6" or "6"
+    let release_candidate = trimmed
+        .strip_prefix("Release ")
+        .or_else(|| trimmed.strip_prefix("release "))
+        .or_else(|| trimmed.strip_prefix('r'))
+        .or_else(|| trimmed.strip_prefix('R'))
+        .unwrap_or(trimmed)
+        .trim();
+    if !release_candidate.is_empty() && release_candidate.bytes().all(|b| b.is_ascii_digit()) {
+        let rel = release_candidate.parse::<u64>().ok()?;
+        return Some((1, rel, 999, 0));
+    }
+
+    // "Rotator 6-01"
+    if let Some(rest) = trimmed
+        .strip_prefix("Rotator ")
+        .or_else(|| trimmed.strip_prefix("rotator "))
+    {
+        if let Some((rel_s, seq_s)) = rest.trim().split_once('-') {
+            let rel = rel_s.trim().parse::<u64>().ok()?;
+            let seq = seq_s.trim().parse::<u64>().ok()?;
+            return Some((1, rel, seq, 0));
+        }
+    }
+
+    // "6-rotator.01"
+    if let Some((rel_s, seq_s)) = trimmed.split_once("-rotator.") {
+        if !rel_s.contains('.') {
+            let rel = rel_s.trim().parse::<u64>().ok()?;
+            let seq = seq_s.trim().parse::<u64>().ok()?;
+            return Some((1, rel, seq, 0));
+        }
+    }
+
+    // Legacy semver "1.0.4" / "v1.0.4" (always older than Release N scheme epoch=1)
+    let core = trimmed
         .trim_start_matches(['v', 'V'])
         .split(['-', '+'])
         .next()?
@@ -47,11 +98,31 @@ fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let major = parts.next()?.parse::<u64>().ok()?;
     let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
     let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
-    Some((major, minor, patch))
+    Some((0, major, minor, patch))
 }
 
-pub fn is_newer_version(latest: &str, current: &str) -> bool {
-    match (parse_semver(latest), parse_semver(current)) {
+fn format_display_label(raw_version: &str, explicit_label: &str) -> String {
+    let explicit = explicit_label.trim();
+    if !explicit.is_empty() {
+        return explicit.to_string();
+    }
+    let trimmed = raw_version.trim();
+    if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return format!("Release {trimmed}");
+    }
+    if let Some((rel_s, seq_s)) = trimmed.split_once("-rotator.") {
+        if !rel_s.contains('.') {
+            return format!("Rotator {rel_s}-{seq_s}");
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn is_newer_version(latest: &str, latest_code: u64, current: &str, current_code: u64) -> bool {
+    if latest_code > 0 && current_code > 0 {
+        return latest_code > current_code;
+    }
+    match (parse_release_version(latest), parse_release_version(current)) {
         (Some(l), Some(c)) => l.cmp(&c) == Ordering::Greater,
         _ => false,
     }
@@ -166,18 +237,30 @@ pub async fn fetch_latest_update_info() -> Result<UpdateCheckResult, String> {
         .await
         .map_err(|e| format!("Invalid update metadata: {e}"))?;
     let latest_version = meta.version.trim().to_string();
-    let has_update = is_newer_version(&latest_version, CURRENT_VERSION);
+    let latest_label = format_display_label(&latest_version, &meta.display_label);
+    let has_update = is_newer_version(
+        &latest_version,
+        meta.version_code,
+        CURRENT_VERSION,
+        current_version_code(),
+    );
     let tag = if meta.tag.trim().is_empty() {
-        format!("betterfacebook-v{latest_version}")
+        if !latest_version.is_empty() && latest_version.bytes().all(|b| b.is_ascii_digit()) {
+            format!("betterfacebook-r{latest_version}")
+        } else {
+            format!("betterfacebook-v{latest_version}")
+        }
     } else {
         meta.tag.trim().to_string()
     };
     let release_url = format!(
-        "https://github.com/JmDemisana/maru-tauri-projects/releases/tag/{tag}"
+        "https://github.com/JmDemisana/maru-desktop-projects/releases/tag/{tag}"
     );
     Ok(UpdateCheckResult {
         current_version: CURRENT_VERSION.to_string(),
+        current_label: CURRENT_BUILD_LABEL.to_string(),
         latest_version,
+        latest_label,
         has_update,
         tag,
         sha256: meta.sha256.trim().to_ascii_lowercase(),

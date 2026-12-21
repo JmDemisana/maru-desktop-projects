@@ -193,6 +193,38 @@ fn remove_dir_all_retry(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
+fn remove_dir_best_effort(path: &Path) -> Result<(), String> {
+    if remove_dir_all_retry(path).is_ok() {
+        return Ok(());
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return if path.exists() {
+            Err(format!("Could not read {}", path.display()))
+        } else {
+            Ok(())
+        };
+    };
+    let mut last_err: Option<String> = None;
+    for entry in entries.flatten() {
+        let child = entry.path();
+        let res = if child.is_dir() {
+            remove_dir_best_effort(&child)
+        } else {
+            fs::remove_file(&child)
+                .map_err(|e| format!("Could not remove {}: {e}", child.display()))
+        };
+        if let Err(err) = res {
+            last_err = Some(err);
+        }
+    }
+    let _ = fs::remove_dir(path);
+    match last_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn wipe_profile(id: &str) -> Result<(), String> {
     if !is_valid_account_id(id) {
         return Err("Invalid account profile ID".to_string());
@@ -205,6 +237,51 @@ pub fn wipe_profile(id: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+pub fn purge_poison_caches_on_startup(account_id: &str) {
+    if !is_valid_account_id(account_id) {
+        return;
+    }
+    let default_dir = eb_webview_dir(account_id).join("Default");
+    // Only purge Service Worker & Shared Dictionary caches before WebView2 boots.
+    // Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), WebStorage, or Cookies.
+    for subdir in ["Service Worker", "Shared Dictionary"] {
+        let target = default_dir.join(subdir);
+        if target.exists() {
+            let _ = remove_dir_best_effort(&target);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn purge_poison_caches_on_startup(_account_id: &str) {}
+
+#[cfg(target_os = "windows")]
+pub fn purge_messenger_worker_caches(account_id: &str) -> Result<(), String> {
+    if !is_valid_account_id(account_id) {
+        return Err("Invalid account profile ID".to_string());
+    }
+    let default_dir = eb_webview_dir(account_id).join("Default");
+    // Lightweight Messenger transition hygiene: clears Service Worker, Shared Dictionary, and
+    // V8 Code Cache (the worker/module deadlock culprits) while keeping HTTP Cache warm so
+    // Messenger opens fast without re-downloading all static images/bundles.
+    // Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), or WebStorage.
+    for subdir in ["Service Worker", "Shared Dictionary", "Code Cache"] {
+        let target = default_dir.join(subdir);
+        if target.exists() {
+            if let Err(err) = remove_dir_best_effort(&target) {
+                eprintln!("Non-fatal cache cleanup warning for {subdir}: {err}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn purge_messenger_worker_caches(_account_id: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 pub fn repair_e2ee_storage(account_id: &str) -> Result<(), String> {
     if !is_valid_account_id(account_id) {
         return Err("Invalid account profile ID".to_string());
@@ -214,15 +291,28 @@ pub fn repair_e2ee_storage(account_id: &str) -> Result<(), String> {
     // Soft repair only. Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), or
     // WebStorage: Messenger keeps its E2EE device key and Secure Storage recovery state there,
     // so deleting them is what forced the 6-digit PIN to be re-entered (or reset) every launch.
-    // Everything cleared below is a rebuildable cache.
+    // Everything cleared below is a rebuildable cache, ordered with worker culprits first.
+    let mut critical_err: Option<String> = None;
     for subdir in [
-        "Cache",
-        "Code Cache",
         "Service Worker",
         "Shared Dictionary",
+        "Code Cache",
+        "Cache",
         "blob_storage",
     ] {
-        remove_dir_all_retry(&default_dir.join(subdir))?;
+        let target = default_dir.join(subdir);
+        if !target.exists() {
+            continue;
+        }
+        if let Err(err) = remove_dir_best_effort(&target) {
+            eprintln!("Cache cleanup warning for {subdir}: {err}");
+            if matches!(subdir, "Service Worker" | "Shared Dictionary") && critical_err.is_none() {
+                critical_err = Some(err);
+            }
+        }
+    }
+    if let Some(err) = critical_err {
+        return Err(err);
     }
     let _ = fs::remove_file(eb.join(LEGACY_E2EE_CLEAN_MARKER));
     fs::create_dir_all(&eb).map_err(|e| format!("Could not create WebView directory: {e}"))?;

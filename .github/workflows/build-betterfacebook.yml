@@ -1,16 +1,17 @@
-name: BetterFacebook Release
+name: BetterFacebook Completer
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Stable release tag (e.g. betterfacebook-v1.0.0)"
+        description: "Stable release tag (e.g. betterfacebook-r6)"
         required: true
       release_title:
         description: "Optional custom GitHub Release title"
         required: false
   push:
     tags:
+      - "betterfacebook-r*"
       - "betterfacebook-v*"
       - "betterfacebook/v*"
       - "!*rotator*"
@@ -36,21 +37,37 @@ jobs:
       - name: Resolve release tag and version
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
-          $ver = $tag -replace '^betterfacebook[-/]v', ''
+          if ($tag -match '^betterfacebook-r([0-9]{1,6})$') {
+            $relNum = [int]$Matches[1]
+            $ver = "$relNum"
+            $display = "Release $relNum"
+            $exeName = "BetterFacebook-r$relNum-x64-setup.exe"
+            $verCode = ($relNum * 1000) + 999
+          } elseif ($tag -match '^betterfacebook[-/]v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $ver = $Matches[1]
+            $display = $ver
+            $exeName = "BetterFacebook_${ver}_x64-setup.exe"
+            $parts = $ver.Split('.')
+            $verCode = ([int]$parts[0] * 10000) + ([int]$parts[1] * 100) + [int]$parts[2]
+          } else {
+            throw "Expected stable tag betterfacebook-rN (e.g. betterfacebook-r6), got '$tag'"
+          }
           $title = if ($env:INPUT_TITLE) {
             $env:INPUT_TITLE
-          } elseif ($ver -eq "1.0.0") {
-            "BetterFacebook 1.0.0 (Initial Stable Release)"
           } else {
-            "BetterFacebook $ver"
+            "BetterFacebook $display"
           }
           $sha = (git rev-parse HEAD).Trim()
           "BF_RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_DISPLAY_LABEL=$display" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_VERSION_CODE=$verCode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_EXE_NAME=$exeName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_RELEASE_TITLE=$title" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_SHA=$sha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Output "Building $title from $sha (tag $tag)"
+          Write-Output "Building $title (version=$ver, code=$verCode) from $sha (tag $tag)"
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_TITLE: ${{ inputs.release_title }}
@@ -63,12 +80,13 @@ jobs:
         with:
           workspaces: ". -> target"
 
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
-
       - name: Build BetterFacebook Windows installer
-        working-directory: apps/betterfacebook/src-tauri
-        run: cargo tauri build
+        working-directory: apps/betterfacebook
+        env:
+          BF_BUILD_VERSION: ${{ env.BF_VERSION }}
+          BF_BUILD_LABEL: ${{ env.BF_DISPLAY_LABEL }}
+          BF_VERSION_CODE: ${{ env.BF_VERSION_CODE }}
+        run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
 
       - name: Stage versioned and latest stable assets
         shell: pwsh
@@ -79,7 +97,7 @@ jobs:
           if (-not $exe) { throw "Missing NSIS setup EXE" }
 
           $ver = $env:BF_VERSION
-          $exeName = "BetterFacebook_${ver}_x64-setup.exe"
+          $exeName = $env:BF_EXE_NAME
           Copy-Item $exe.FullName "out/$exeName"
           Copy-Item $exe.FullName "latest/BetterFacebook-latest-x64-setup.exe"
 
@@ -105,6 +123,8 @@ jobs:
 
           $meta = [ordered]@{
             version = $ver
+            displayLabel = $env:BF_DISPLAY_LABEL
+            versionCode = [int]$env:BF_VERSION_CODE
             tag = $env:BF_RELEASE_TAG
             commit = $env:BF_SHA
             sha256 = $exeHash
@@ -141,7 +161,7 @@ jobs:
         with:
           tag_name: betterfacebook-latest
           target_commitish: ${{ env.BF_SHA }}
-          name: BetterFacebook Latest Stable (${{ env.BF_VERSION }})
+          name: BetterFacebook Latest Stable (${{ env.BF_DISPLAY_LABEL }})
           draft: false
           prerelease: false
           make_latest: "false"
@@ -149,7 +169,7 @@ jobs:
           files: |
             latest/*
           body: |
-            Current stable release: **BetterFacebook ${{ env.BF_VERSION }}**.
+            Current stable release: **BetterFacebook ${{ env.BF_DISPLAY_LABEL }}**.
 
             [Release notes](https://github.com/${{ github.repository }}/releases/tag/${{ env.BF_RELEASE_TAG }})
 

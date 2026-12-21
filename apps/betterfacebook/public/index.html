@@ -1728,6 +1728,16 @@
         return `${Math.max(1, Math.round(n / 1024))} KB`;
       }
 
+      function formatVersionLabel(ver) {
+        const s = String(ver || '').trim();
+        if (!s) return '';
+        if (/^(?:Release|Rotator)\b/i.test(s)) return s;
+        if (/^\d+$/.test(s)) return `Release ${s}`;
+        const rot = s.match(/^(\d+)-rotator\.(\d+)$/i);
+        if (rot) return `Rotator ${rot[1]}-${rot[2]}`;
+        return s.startsWith('v') || s.startsWith('V') ? s : `v${s}`;
+      }
+
       function renderUpdateState(statusOverride = null) {
         const dot = document.getElementById('menu-update-dot');
         const card = document.getElementById('update-card');
@@ -1736,7 +1746,9 @@
         const installBtn = document.getElementById('btn-update-install');
         const rowSub = document.getElementById('update-row-sub');
         const checkBtn = document.getElementById('btn-check-updates');
-        const verLabel = appVersion ? `BetterFacebook v${appVersion}` : 'BetterFacebook';
+        const curLabel = formatVersionLabel(updateInfo?.currentLabel || updateInfo?.currentVersion || appVersion);
+        const latestLabel = formatVersionLabel(updateInfo?.latestLabel || updateInfo?.latestVersion);
+        const verLabel = curLabel ? `BetterFacebook ${curLabel}` : 'BetterFacebook';
         const hasUpdate = !!updateInfo?.hasUpdate;
 
         dot.classList.toggle('visible', hasUpdate);
@@ -1746,21 +1758,21 @@
 
         if (hasUpdate) {
           const sizeStr = formatBytes(updateInfo.exeSize);
-          cardTitle.textContent = `BetterFacebook v${updateInfo.latestVersion} Available`;
+          cardTitle.textContent = `BetterFacebook ${latestLabel} Available`;
           cardSub.textContent = sizeStr
-            ? `Current: v${updateInfo.currentVersion} · Installer: ${sizeStr}`
-            : `Current: v${updateInfo.currentVersion}`;
+            ? `Current: ${curLabel} · Installer: ${sizeStr}`
+            : `Current: ${curLabel}`;
           installBtn.textContent = updateBusy ? 'Installing…' : 'Install Update';
           checkBtn.className = 'pill-action primary';
           checkBtn.textContent = updateBusy ? 'Installing…' : 'Install';
-          rowSub.textContent = statusOverride || `v${updateInfo.latestVersion} ready to install (currently v${updateInfo.currentVersion})`;
+          rowSub.textContent = statusOverride || `${latestLabel} ready to install (currently ${curLabel})`;
         } else {
           checkBtn.className = 'pill-action';
           checkBtn.textContent = updateBusy ? 'Checking…' : 'Check';
           if (statusOverride) {
             rowSub.textContent = statusOverride;
           } else if (updateInfo) {
-            rowSub.textContent = `Up to date (v${updateInfo.currentVersion})`;
+            rowSub.textContent = `Up to date (${curLabel})`;
           } else {
             rowSub.textContent = `${verLabel} · Check GitHub Releases for updates`;
           }
@@ -1841,7 +1853,7 @@
       };
 
       document.getElementById('btn-update-notes').onclick = () => {
-        const url = updateInfo?.releaseUrl || 'https://github.com/JmDemisana/maru-tauri-projects/releases/tag/betterfacebook-latest';
+        const url = updateInfo?.releaseUrl || 'https://github.com/JmDemisana/maru-desktop-projects/releases/tag/betterfacebook-latest';
         invoke('open_external_url', { url })?.catch(() => {});
       };
 
