@@ -910,17 +910,114 @@
   // ── 3. Clean Native Context Menu (Suppresses Browser Context Menu) ─────────
   let ctxMenuEl = null;
 
-  function isEditableTarget(el) {
-    if (!el || typeof el.closest !== 'function') return false;
-    const input = el.closest('input, textarea, [contenteditable="true"], [role="textbox"]');
-    if (!input) return false;
-    if (input.tagName === 'INPUT') {
-      const t = (input.getAttribute('type') || 'text').toLowerCase();
-      if (['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'file', 'image'].includes(t)) {
-        return false;
+  function getEditableElement(el) {
+    const node = el && el.nodeType === 3 ? el.parentElement : el;
+    if (!node || typeof node.closest !== 'function') return null;
+    const input = node.closest('input, textarea, [contenteditable], [role="textbox"]');
+    if (input) {
+      if (input.tagName === 'INPUT') {
+        const t = (input.getAttribute('type') || 'text').toLowerCase();
+        if (['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'file', 'image'].includes(t)) {
+          return null;
+        }
       }
+      if (input.getAttribute('contenteditable') === 'false' && !input.isContentEditable) {
+        return null;
+      }
+      return input;
     }
-    return true;
+    return node.isContentEditable ? node : null;
+  }
+
+  function isEditableTarget(el) {
+    return !!getEditableElement(el);
+  }
+
+  function ensureEditableProofing(editable) {
+    if (!editable || editable.nodeType !== 1) return;
+    if (editable.tagName === 'INPUT') {
+      const t = (editable.getAttribute('type') || 'text').toLowerCase();
+      if (['password', 'email', 'url', 'tel', 'number'].includes(t)) return;
+      const ac = (editable.getAttribute('autocomplete') || '').toLowerCase();
+      if (ac.includes('one-time-code') || ac.includes('password')) return;
+    }
+    if (editable.getAttribute('spellcheck') === 'false') {
+      editable.setAttribute('spellcheck', 'true');
+    }
+  }
+
+  function copyImageToClipboard(img, src) {
+    const getPngBlob = async () => {
+      const fetchBlob = async () => {
+        try {
+          const res = await fetch(src);
+          if (res.ok) return await res.blob();
+        } catch {}
+        const res = await fetch(src, { credentials: 'include' });
+        if (!res.ok) throw new Error('Image fetch failed');
+        return await res.blob();
+      };
+      const toPng = async (blob) => {
+        if (blob.type === 'image/png') return blob;
+        const canvas = document.createElement('canvas');
+        if (typeof createImageBitmap === 'function') {
+          const bitmap = await createImageBitmap(blob);
+          try {
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext('2d').drawImage(bitmap, 0, 0);
+          } finally {
+            bitmap.close?.();
+          }
+        } else {
+          const objUrl = URL.createObjectURL(blob);
+          try {
+            const decoded = await new Promise((resolve, reject) => {
+              const tmp = new Image();
+              tmp.onload = () => resolve(tmp);
+              tmp.onerror = reject;
+              tmp.src = objUrl;
+            });
+            canvas.width = decoded.naturalWidth || decoded.width;
+            canvas.height = decoded.naturalHeight || decoded.height;
+            canvas.getContext('2d').drawImage(decoded, 0, 0);
+          } finally {
+            URL.revokeObjectURL(objUrl);
+          }
+        }
+        return await new Promise((resolve, reject) => {
+          canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('PNG encode failed'))), 'image/png');
+        });
+      };
+
+      try {
+        return await toPng(await fetchBlob());
+      } catch {
+        if (img && img.tagName === 'IMG' && img.complete && img.naturalWidth > 0) {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          canvas.getContext('2d').drawImage(img, 0, 0);
+          return await new Promise((resolve, reject) => {
+            canvas.toBlob((out) => (out ? resolve(out) : reject(new Error('Canvas encode failed'))), 'image/png');
+          });
+        }
+        throw new Error('Could not read image');
+      }
+    };
+
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+        throw new Error('Clipboard image API unavailable');
+      }
+      // Pass a Promise<Blob> synchronously inside the click handler so user activation never expires.
+      navigator.clipboard
+        .write([new ClipboardItem({ 'image/png': getPngBlob() })])
+        .then(() => showComposerStatus('Copied image to clipboard'))
+        .catch(() => showComposerStatus('Could not copy image to clipboard'));
+    } catch {
+      showComposerStatus('Could not copy image to clipboard');
+    }
   }
 
   function closeContextMenu() {
@@ -964,14 +1061,16 @@
   document.addEventListener(
     'contextmenu',
     (e) => {
-      // Allow native Windows 11 Cut/Copy/Paste/Spellcheck inside editable text boxes
-      if (isEditableTarget(e.target)) {
+      // Allow native Windows 11 Proofing / Spelling / Cut / Copy / Paste inside editable text boxes
+      const editable = getEditableElement(e.target);
+      if (editable) {
+        ensureEditableProofing(editable);
         closeContextMenu();
         return;
       }
 
       e.preventDefault();
-      const target = e.target;
+      const target = e.target && e.target.nodeType === 3 ? e.target.parentElement : e.target;
       if (!target || typeof target.closest !== 'function') {
         closeContextMenu();
         return;
@@ -1055,27 +1154,47 @@
           });
       }
 
-      const img =
+      const hitContainsPointer = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      };
+      let img =
         target.tagName === 'IMG'
           ? target
           : target.querySelector?.('img[src]') ||
             target
               .closest?.('[data-visualcompletion="media-vc-image"], a[href*="/photo"], [role="img"]')
               ?.querySelector?.('img[src]');
-      if (img && img.src && (img.src.startsWith('http') || img.src.startsWith('blob:'))) {
-        const src = img.src;
+      if (!img) {
+        const candidate = target.closest?.('[role="presentation"], [role="button"]')?.querySelector?.('img[src]');
+        if (candidate && hitContainsPointer(candidate)) img = candidate;
+      }
+      const svgImg =
+        !img &&
+        (target.tagName?.toLowerCase() === 'image'
+          ? target
+          : target.closest?.('svg')?.querySelector?.('image'));
+      const imgSrc = img
+        ? img.currentSrc || img.src || ''
+        : svgImg?.getAttribute('href') || svgImg?.getAttribute('xlink:href') || '';
+      if (imgSrc && (imgSrc.startsWith('http') || imgSrc.startsWith('blob:'))) {
+        items.push({
+          label: 'Copy Image',
+          action: () => copyImageToClipboard(img, imgSrc),
+        });
         items.push({
           label: 'Save Photo',
-          action: () => triggerMediaDownload(src, 'facebook-photo.jpg'),
+          action: () => triggerMediaDownload(imgSrc, 'facebook-photo.jpg'),
         });
-        if (src.startsWith('http')) {
+        if (imgSrc.startsWith('http')) {
           items.push({
             label: 'Open Photo in Browser',
-            action: () => invoke('open_external_url', { url: src })?.catch(() => {}),
+            action: () => invoke('open_external_url', { url: imgSrc })?.catch(() => {}),
           });
           items.push({
             label: 'Copy Photo Link',
-            action: () => navigator.clipboard?.writeText(src)?.catch(() => {}),
+            action: () => navigator.clipboard?.writeText(imgSrc)?.catch(() => {}),
           });
         }
       }

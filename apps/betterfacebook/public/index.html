@@ -1222,9 +1222,10 @@
         document.getElementById('content-loading').hidden = !isLoading;
       };
 
-      // Suppress browser right-click context menu on sidebar & Menu UI
+      // Suppress browser right-click context menu on sidebar & Menu UI (keep native Proofing/Edit in inputs)
       document.addEventListener('contextmenu', (e) => {
-        if (!e.target?.closest?.('input, textarea')) e.preventDefault();
+        const target = e.target?.nodeType === 3 ? e.target.parentElement : e.target;
+        if (!target?.closest?.('input, textarea')) e.preventDefault();
       });
 
       let cfg = Object.assign(
