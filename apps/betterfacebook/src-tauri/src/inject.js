@@ -1460,11 +1460,69 @@
     }
   }
 
+  let lastPreModalScrollY = 0;
+  let lastModalOpen = false;
+
   function hasVisibleModal() {
     for (const dlg of document.querySelectorAll(MODAL)) {
       if (dlg.getClientRects().length > 0) return true;
     }
     return false;
+  }
+
+  function preserveBackgroundScrollOnModalOpen() {
+    if (lastPreModalScrollY < 20 || window.scrollY > 20) return;
+    const ancs = document.querySelectorAll('[data-bf-main-anc="1"]');
+    if (!ancs.length) return;
+    const vh = window.innerHeight || 720;
+    let candidate = null;
+    for (const el of ancs) {
+      if (el.scrollTop > 10) return;
+      let cs;
+      try {
+        cs = getComputedStyle(el);
+      } catch {
+        continue;
+      }
+      if (cs.position === 'fixed') return;
+      const topVal = parseFloat(cs.top);
+      const marginTopVal = parseFloat(cs.marginTop);
+      if ((Number.isFinite(topVal) && topVal < -10) || (Number.isFinite(marginTopVal) && marginTopVal < -10)) {
+        return;
+      }
+      if (
+        (cs.overflowY === 'hidden' || cs.overflowY === 'clip' || cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+        el.clientHeight > 0 &&
+        el.clientHeight <= vh + 32 &&
+        el.scrollHeight > el.clientHeight + 40
+      ) {
+        candidate = el;
+      }
+    }
+    if (candidate) {
+      candidate.scrollTop = lastPreModalScrollY;
+    }
+  }
+
+  function syncModalState(auth = isAuthScreen()) {
+    const open = !auth && hasVisibleModal();
+    const flag = open ? '1' : '0';
+    if (document.documentElement?.getAttribute('data-bf-modal') !== flag) {
+      document.documentElement?.setAttribute('data-bf-modal', flag);
+    }
+    if (open && !lastModalOpen) {
+      lastModalOpen = true;
+      preserveBackgroundScrollOnModalOpen();
+      requestAnimationFrame(() => {
+        if (lastModalOpen) preserveBackgroundScrollOnModalOpen();
+      });
+    } else if (!open && lastModalOpen) {
+      lastModalOpen = false;
+      if (watchedFeedEl) {
+        requestAnimationFrame(() => scheduleMasonryLayout(false));
+      }
+    }
+    return open;
   }
 
   function syncDataAttributes(auth = isAuthScreen()) {
@@ -1500,10 +1558,8 @@
       html[data-bf-shell="1"] body {
         overflow-x: clip !important;
       }
-      html[data-bf-shell="1"]:not([data-bf-messenger="1"]):not([data-bf-viewer="1"]):not([data-bf-modal="1"]) [data-bf-main-anc="1"],
-      html[data-bf-home="1"]:not([data-bf-modal="1"]) [role="main"],
-      html[data-bf-home="1"]:not([data-bf-modal="1"]) [data-bf-feed-anc="1"],
-      html[data-bf-home="1"]:not([data-bf-modal="1"]) [data-bf-feed-list="1"] {
+      html[data-bf-shell="1"]:not([data-bf-messenger="1"]):not([data-bf-viewer="1"]):not([data-bf-modal="1"]):not(:has([role="dialog"]:not([data-bf-chat-dock="1"]):not([data-bf-toast-notif="1"]):not([aria-hidden="true"]):not([hidden]):not([style*="display: none"]):not(:empty):not([aria-label="Messenger" i]):not([aria-label="Chats" i]), [role="alertdialog"]:not([aria-hidden="true"]):not([hidden]), [aria-modal="true"]:not([data-bf-chat-dock="1"]):not([data-bf-toast-notif="1"]):not([aria-hidden="true"]):not([hidden]):not([style*="display: none"]))) [data-bf-main-anc="1"]:not([aria-hidden="true"]):not([aria-hidden="true"] *):not([style*="top: -"]):not([style*="margin-top: -"]),
+      html[data-bf-home="1"]:not([data-bf-modal="1"]):not(:has([role="dialog"]:not([data-bf-chat-dock="1"]):not([data-bf-toast-notif="1"]):not([aria-hidden="true"]):not([hidden]):not([style*="display: none"]):not(:empty):not([aria-label="Messenger" i]):not([aria-label="Chats" i]), [role="alertdialog"]:not([aria-hidden="true"]):not([hidden]), [aria-modal="true"]:not([data-bf-chat-dock="1"]):not([data-bf-toast-notif="1"]):not([aria-hidden="true"]):not([hidden]):not([style*="display: none"]))) :is([role="main"], [data-bf-feed-anc="1"], [data-bf-feed-list="1"]):not([aria-hidden="true"] *) {
         overflow-x: clip !important;
         overflow-y: visible !important;
         max-height: none !important;
@@ -3447,6 +3503,16 @@
   window.addEventListener(
     'scroll',
     () => {
+      if (window.scrollY >= 20) {
+        lastPreModalScrollY = window.scrollY;
+      } else if (
+        !lastModalOpen &&
+        !hasVisibleModal() &&
+        !document.querySelector('[role="main"]')?.closest('[aria-hidden="true"]')
+      ) {
+        lastPreModalScrollY = window.scrollY;
+      }
+      if (lastModalOpen || hasVisibleModal()) return;
       if (watchedFeedEl?.hasAttribute('data-bf-masonry') && isHomeFeedPage()) {
         if (Math.abs(window.scrollY - backfillLastUserScrollY) > 180) {
           backfillLastUserScrollY = window.scrollY;
@@ -3576,6 +3642,7 @@
       if (
         !feedEl?.isConnected || document.hidden || !isHomeFeedPage() ||
         !feedEl.hasAttribute('data-bf-masonry') ||
+        lastModalOpen || hasVisibleModal() || feedEl.closest('[aria-hidden="true"]') ||
         feedEl.getBoundingClientRect().top + backfillColumnBottom >= window.innerHeight + preloadAheadPx
       ) return;
 
@@ -3590,6 +3657,7 @@
   function layoutMasonryFeed() {
     const feedEl = watchedFeedEl;
     if (!feedEl?.isConnected || document.hidden) return;
+    if (lastModalOpen || hasVisibleModal() || feedEl.closest('[aria-hidden="true"]')) return;
 
     const wantCols = Math.min(3, Math.max(1, Number(cfg.feedColumns) || 1));
     if (!isHomeFeedPage() || wantCols <= 1) {
@@ -3957,6 +4025,7 @@
       const main = document.querySelector('[role="main"]');
       const trigger = findComposerTrigger(inlineComposer) || findComposerTrigger(main);
       if (trigger) {
+        if (window.scrollY > 0) lastPreModalScrollY = window.scrollY;
         priorDialogs = dialogs;
         trigger.click();
       }
@@ -5101,6 +5170,7 @@
       if ([...mutation.addedNodes, ...mutation.removedNodes].some((node) =>
         node.nodeType === 1 && (typeof node.id !== 'string' || !node.id.startsWith('bf-'))
       )) {
+        syncModalState(lastAuth ?? isAuthScreen());
         scheduleScan();
         break;
       }
@@ -5162,7 +5232,7 @@
     }
     injectStyles();
     if (routeChanged || !document.documentElement.hasAttribute('data-bf-shell')) syncDataAttributes(auth);
-    else document.documentElement.setAttribute('data-bf-modal', !auth && hasVisibleModal() ? '1' : '0');
+    syncModalState(auth);
     syncMastheadBanner(auth);
     syncViewerCloseOverlay();
     syncAuthPersonalization(auth);
@@ -5303,10 +5373,7 @@
         syncWebNotificationToasts(curAuth);
       }
     } catch {}
-    const modalFlag = !curAuth && hasVisibleModal() ? '1' : '0';
-    if (document.documentElement.getAttribute('data-bf-modal') !== modalFlag) {
-      document.documentElement.setAttribute('data-bf-modal', modalFlag);
-    }
+    syncModalState(curAuth);
     syncMessengerMediaViewer(curAuth);
     if (isSlowTick || (!onMessenger && e2eeHelperMode)) {
       syncE2eeStuckHelper(curAuth);
