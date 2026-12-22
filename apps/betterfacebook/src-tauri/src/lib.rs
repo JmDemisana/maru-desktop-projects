@@ -2079,12 +2079,13 @@ pub fn run() {
 
     // Do NOT cap --renderer-process-limit; Messenger E2EE Secure Storage PIN requires dedicated worker/iframe processes!
     // Disable Shared Dictionary compression (prevents Brotli worker script corruption), BFCache
-    // (prevents stale IndexedDB/WebLocks across Messenger navigations), and Windows occlusion/background
-    // throttling (keeps Messenger's MQTT socket and E2EE WebWorker alive when minimized or behind windows).
+    // (prevents stale IndexedDB/WebLocks across Messenger navigations), QUIC/HTTP3 (prevents
+    // 5-15s UDP 443 stalls and "No internet connection" drops on LTE/5G CGNAT routers), and
+    // Windows occlusion/background throttling (keeps Messenger's WebSocket and E2EE worker alive).
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=msVisualSearch,msEdgeSidebarV2,Translate,CompressionDictionaryTransport,CompressionDictionaryTransportBackend,BackForwardCache,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding",
+            "--disable-quic --disable-features=msVisualSearch,msEdgeSidebarV2,Translate,CompressionDictionaryTransport,CompressionDictionaryTransportBackend,BackForwardCache,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding",
         );
     }
 
