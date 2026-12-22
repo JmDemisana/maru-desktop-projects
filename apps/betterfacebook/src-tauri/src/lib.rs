@@ -371,7 +371,8 @@ fn relayout_webviews(app: &AppHandle) {
     let compact_changed = IS_COMPACT_RAIL.swap(compact, Ordering::Relaxed) != compact;
     let sidebar_phys = ((sidebar_logical * scale).round() as u32).min(phys.width);
     let overlay_open = OVERLAY_OPEN.load(Ordering::SeqCst);
-    let reopening = FB_REOPENING.load(Ordering::SeqCst);
+    let fb_webview = app.get_webview("fb");
+    let cover_reopen = FB_REOPENING.load(Ordering::SeqCst) && fb_webview.is_none();
     let auth_screen = IS_AUTH_SCREEN.load(Ordering::SeqCst);
     let bounds = |left, width| Rect {
         position: PhysicalPosition::new(left as i32, 0).into(),
@@ -382,10 +383,10 @@ fn relayout_webviews(app: &AppHandle) {
         if compact_changed {
             let _ = shell.eval(&format!("window.__shellSetCompact?.({compact}, {is_narrow});"));
         }
-        if auth_screen && !overlay_open && !reopening {
+        if auth_screen && !overlay_open && !cover_reopen {
             let _ = shell.hide();
         } else {
-            let width = if overlay_open || reopening {
+            let width = if overlay_open || cover_reopen {
                 phys.width
             } else {
                 sidebar_phys
@@ -395,10 +396,10 @@ fn relayout_webviews(app: &AppHandle) {
         }
     }
 
-    if let Some(fb) = app.get_webview("fb") {
+    if let Some(fb) = fb_webview {
         let _ = fb.show();
-        if overlay_open || reopening {
-            // Park off-screen while keeping WebView2 visible so Messenger E2EE workers never throttle.
+        if overlay_open {
+            // Park off-screen while Menu overlay is open so Messenger E2EE workers never throttle.
             let width = phys.width.saturating_sub(sidebar_phys).max(320);
             let _ = fb.set_bounds(bounds(phys.width, width));
         } else {
@@ -616,6 +617,10 @@ fn configure_webview2_native_ux(webview: &Webview, app: AppHandle) {
                         return Ok(());
                     }
                     eprintln!("WebView2 process failure detected (kind={:?}); recovering.", kind);
+                    append_messenger_diag_line(&format!(
+                        "webview2_process_failed kind={kind:?} on_messenger={}",
+                        ON_MESSENGER.load(Ordering::Relaxed)
+                    ));
                     let on_messenger = ON_MESSENGER.load(Ordering::Relaxed);
                     let saved_thread = if on_messenger {
                         LAST_MESSENGER_URL
@@ -1015,6 +1020,7 @@ fn reopen_facebook_webview(app: &AppHandle, opts: ReopenWebviewOptions) -> Resul
                     return;
                 }
                 eprintln!("Could not recreate Facebook view in the current window: {error}");
+                append_messenger_diag_line(&format!("reopen_failed err={error}"));
                 let restart = match (repair_e2ee_id.as_deref(), thread.as_ref()) {
                     (Some(repair_id), Some(target)) => restart_app(
                         &app_for_fallback,
@@ -1044,8 +1050,8 @@ fn reopen_facebook_webview(app: &AppHandle, opts: ReopenWebviewOptions) -> Resul
             return;
         }
 
-        // Show the new browser even if a failed network load never sends PageLoad::Finished.
-        std::thread::sleep(Duration::from_secs(12));
+        // Reveal the newly created WebView on-screen immediately (loading.js covers first paint
+        // inside `fb`) so Messenger's E2EE worker & React tree never initialize off-screen.
         let app_for_ready = app.clone();
         let _ = app.run_on_main_thread(move || finish_fb_reopen(&app_for_ready, &pending));
     });
@@ -1693,6 +1699,51 @@ fn init_windows_aumid() {
     }
 }
 
+fn append_messenger_diag_line(entry: &str) {
+    let trimmed = entry.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let dir = settings::local_data_dir_early();
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("messenger-diag.log");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let sanitized: String = trimmed
+        .chars()
+        .take(1200)
+        .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+        .collect();
+    let line = format!("[{ts}] {sanitized}\n");
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 65_536 {
+            let existing = std::fs::read_to_string(&path).unwrap_or_default();
+            let keep_from = existing.len().saturating_sub(32_768);
+            let tail = existing
+                .get(keep_from..)
+                .and_then(|s| s.find('\n').map(|i| &s[i + 1..]))
+                .unwrap_or("");
+            let _ = std::fs::write(&path, format!("{tail}{line}"));
+            return;
+        }
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        use std::io::Write;
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+#[tauri::command]
+fn log_messenger_diag(entry: String) {
+    append_messenger_diag_line(&entry);
+}
+
 #[tauri::command]
 fn focus_main_window(app: AppHandle) {
     restore_and_focus_main(&app);
@@ -1954,11 +2005,7 @@ fn add_facebook_webview(
     let logical_w = (phys.width as f64 / scale).max(520.0);
     let logical_h = (phys.height as f64 / scale).max(480.0);
     let (_, _, sidebar_logical) = compute_sidebar_layout(app, logical_w);
-    let position: tauri::Position = if reopening.is_some() {
-        PhysicalPosition::new(phys.width as i32, 0).into()
-    } else {
-        LogicalPosition::new(sidebar_logical, 0.0).into()
-    };
+    let position: tauri::Position = LogicalPosition::new(sidebar_logical, 0.0).into();
     let fb_webview = window.add_child(
         fb_builder,
         position,
@@ -2092,6 +2139,7 @@ pub fn run() {
             repair_messenger_e2ee,
             open_messenger_route,
             restart_messenger_session,
+            log_messenger_diag,
             open_external_url,
             toggle_main_fullscreen,
             toggle_sidebar_collapse,

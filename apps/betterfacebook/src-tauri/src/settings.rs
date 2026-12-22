@@ -242,10 +242,16 @@ pub fn purge_poison_caches_on_startup(account_id: &str) {
         return;
     }
     let default_dir = eb_webview_dir(account_id).join("Default");
-    // Only purge Service Worker & Shared Dictionary caches before WebView2 boots.
-    // Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), WebStorage, or Cookies.
-    for subdir in ["Service Worker", "Shared Dictionary"] {
-        let target = default_dir.join(subdir);
+    // Only remove Service Worker registration/script caches & Shared Dictionary before WebView2 boots.
+    // NEVER delete `Service Worker/CacheStorage` (Messenger stores `media_storage_v2_*` there via
+    // `window.caches`, tracked by `WebStorage/QuotaManager`), `IndexedDB`, `Local Storage`,
+    // `Session Storage`, `File System`, `WebStorage`, or Cookies.
+    for rel in [
+        "Service Worker\\Database",
+        "Service Worker\\ScriptCache",
+        "Shared Dictionary",
+    ] {
+        let target = default_dir.join(rel);
         if target.exists() {
             let _ = remove_dir_best_effort(&target);
         }
@@ -261,15 +267,19 @@ pub fn purge_messenger_worker_caches(account_id: &str) -> Result<(), String> {
         return Err("Invalid account profile ID".to_string());
     }
     let default_dir = eb_webview_dir(account_id).join("Default");
-    // Lightweight Messenger transition hygiene: clears Service Worker, Shared Dictionary, and
-    // V8 Code Cache (the worker/module deadlock culprits) while keeping HTTP Cache warm so
-    // Messenger opens fast without re-downloading all static images/bundles.
-    // Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), or WebStorage.
-    for subdir in ["Service Worker", "Shared Dictionary", "Code Cache"] {
-        let target = default_dir.join(subdir);
+    // Lightweight Messenger transition hygiene: ONLY clears Service Worker registrations/scripts
+    // and Shared Dictionary while keeping HTTP Cache, compiled WASM/JS Code Cache, AND
+    // `Service Worker/CacheStorage` (`media_storage_v2_*`) intact so Messenger boots fast and
+    // stays in sync with Chromium's QuotaManager.
+    for rel in [
+        "Service Worker\\Database",
+        "Service Worker\\ScriptCache",
+        "Shared Dictionary",
+    ] {
+        let target = default_dir.join(rel);
         if target.exists() {
             if let Err(err) = remove_dir_best_effort(&target) {
-                eprintln!("Non-fatal cache cleanup warning for {subdir}: {err}");
+                eprintln!("Non-fatal cache cleanup warning for {rel}: {err}");
             }
         }
     }
@@ -288,25 +298,30 @@ pub fn repair_e2ee_storage(account_id: &str) -> Result<(), String> {
     }
     let eb = eb_webview_dir(account_id);
     let default_dir = eb.join("Default");
-    // Soft repair only. Never touch IndexedDB, Local/Session Storage, OPFS (`File System`), or
-    // WebStorage: Messenger keeps its E2EE device key and Secure Storage recovery state there,
-    // so deleting them is what forced the 6-digit PIN to be re-entered (or reset) every launch.
-    // Everything cleared below is a rebuildable cache, ordered with worker culprits first.
+    // Soft repair only. Never touch IndexedDB, Local/Session Storage, OPFS (`File System`),
+    // WebStorage, or `Service Worker/CacheStorage` (`media_storage_v2_*`): Messenger keeps its
+    // E2EE device key, Secure Storage recovery state, and Cache API media store there.
+    // Everything cleared below is a pure rebuildable cache.
     let mut critical_err: Option<String> = None;
-    for subdir in [
-        "Service Worker",
+    for rel in [
+        "Service Worker\\Database",
+        "Service Worker\\ScriptCache",
         "Shared Dictionary",
         "Code Cache",
         "Cache",
         "blob_storage",
     ] {
-        let target = default_dir.join(subdir);
+        let target = default_dir.join(rel);
         if !target.exists() {
             continue;
         }
         if let Err(err) = remove_dir_best_effort(&target) {
-            eprintln!("Cache cleanup warning for {subdir}: {err}");
-            if matches!(subdir, "Service Worker" | "Shared Dictionary") && critical_err.is_none() {
+            eprintln!("Cache cleanup warning for {rel}: {err}");
+            if matches!(
+                rel,
+                "Service Worker\\Database" | "Service Worker\\ScriptCache" | "Shared Dictionary"
+            ) && critical_err.is_none()
+            {
                 critical_err = Some(err);
             }
         }

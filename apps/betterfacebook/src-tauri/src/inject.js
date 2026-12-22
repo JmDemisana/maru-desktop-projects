@@ -1,23 +1,35 @@
 (() => {
-  // Disable Facebook's `sw?s=push` Service Worker across ALL frames (main + same-origin iframes)
-  // in embedded WebView2: when active, it intercepts `/static_resources/webworker/init_script/?worker_type=MODULE`
-  // (`$__swbundle__MAWMainV4WebWorkerBundle`) and deadlocks Messenger's E2EE Module WebWorker bootstrap
-  // with 10s timeouts on subsequent launches.
-  // Do NOT delete the cached worker bundle from AsyncStorage: that forces a cold network fetch on
-  // every launch, which made E2EE look "stuck" and pushed people into resetting their PIN.
+  // Disable ONLY Facebook's `sw?s=push` Service Worker across frames in embedded WebView2:
+  // when active, it intercepts `/static_resources/webworker/init_script/?worker_type=MODULE`
+  // (`$__swbundle__MAWMainV4WebWorkerBundle`) and deadlocks Messenger's E2EE Module WebWorker
+  // bootstrap with 10s timeouts on subsequent launches. Leave `window.caches` (`media_storage_v2_*`)
+  // and non-push workers completely untouched.
   try {
     if (/(?:^|\.)(?:facebook|messenger)\.com$/i.test(location.hostname)) {
+      const isFbPushSwUrl = (rawUrl) => {
+        try {
+          const u = new URL(String(rawUrl || ''), location.href);
+          return /(?:^|\.)(?:facebook|messenger)\.com$/i.test(u.hostname) && /^\/sw(?:\.js)?(?:[/?#]|$)/i.test(u.pathname);
+        } catch {
+          return /^\/sw(?:\.js)?(?:[/?#]|$)/i.test(String(rawUrl || ''));
+        }
+      };
       if (typeof ServiceWorkerContainer !== 'undefined' && ServiceWorkerContainer.prototype) {
-        const blockedRegister = () =>
-          Promise.reject(new DOMException('ServiceWorker disabled in desktop client', 'SecurityError'));
+        const origProtoRegister = ServiceWorkerContainer.prototype.register;
+        const guardedRegister = function (scriptURL, options) {
+          if (isFbPushSwUrl(scriptURL)) {
+            return Promise.reject(new DOMException('Facebook push ServiceWorker disabled in desktop client', 'SecurityError'));
+          }
+          return origProtoRegister.call(this, scriptURL, options);
+        };
         try {
           Object.defineProperty(ServiceWorkerContainer.prototype, 'register', {
-            value: blockedRegister,
+            value: guardedRegister,
             writable: true,
             configurable: true,
           });
         } catch {
-          ServiceWorkerContainer.prototype.register = blockedRegister;
+          ServiceWorkerContainer.prototype.register = guardedRegister;
         }
       }
       if ('serviceWorker' in navigator && navigator.serviceWorker) {
@@ -25,14 +37,13 @@
           .getRegistrations?.()
           ?.then((regs) => {
             for (const reg of regs) {
-              reg.unregister().catch(() => {});
+              const scriptUrl = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+              if (!scriptUrl || isFbPushSwUrl(scriptUrl)) {
+                reg.unregister().catch(() => {});
+              }
             }
           })
           .catch(() => {});
-        try {
-          navigator.serviceWorker.register = () =>
-            Promise.reject(new DOMException('ServiceWorker disabled in desktop client', 'SecurityError'));
-        } catch {}
       }
     }
   } catch {}
@@ -119,7 +130,7 @@
       } else {
         inboxPopulatedAt = 0;
         if (!linkReadyAt) {
-          linkReadyAt = Date.now() + (document.readyState === 'complete' ? 1500 : 2400);
+          linkReadyAt = Date.now() + (document.readyState === 'complete' ? 2400 : 3200);
         }
       }
       // Messenger may render the row before its encrypted history worker is ready.
@@ -2058,6 +2069,63 @@
   let lastOnlineAt = 0;
   let lastWakeAt = 0;
   let lastHeartbeatAt = Date.now();
+  let lastDiagSentAt = 0;
+  let stuckDiagLoggedPath = '';
+  const messengerErrorRing = [];
+
+  function redactDiagText(raw) {
+    return String(raw || '')
+      .replace(/\/messages\/(?:(?:e2ee|archived|requests|filtered)\/)?t\/[^/?#\s]+/gi, '/messages/t/<ID>')
+      .replace(/\b\d{8,}\b/g, '<NUM>')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 260);
+  }
+
+  function recordMessengerError(kind, detail) {
+    if (!isMessengerPath(location.pathname) && !location.hostname.includes('messenger.com')) return;
+    const msg = `${kind}:${redactDiagText(detail)}`;
+    messengerErrorRing.push(msg);
+    if (messengerErrorRing.length > 12) messengerErrorRing.shift();
+  }
+
+  window.addEventListener('error', (ev) => {
+    recordMessengerError('err', ev?.message || ev?.error?.message || ev?.filename || 'unknown');
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    const r = ev?.reason;
+    recordMessengerError('rej', (r && (r.message || r.name)) || String(r || 'unknown'));
+  });
+
+  async function reportMessengerDiagnostic(reason, extra = {}) {
+    const now = Date.now();
+    if (now - lastDiagSentAt < 15000) return;
+    lastDiagSentAt = now;
+    try {
+      const idbNames = (await indexedDB.databases?.().catch(() => []))
+        ?.map((d) => redactDiagText(d?.name || ''))
+        .filter(Boolean)
+        .slice(0, 10) || [];
+      const cacheKeys = (await window.caches?.keys?.().catch(() => []))
+        ?.map((k) => redactDiagText(k))
+        .slice(0, 8) || [];
+      const swCount = (await navigator.serviceWorker?.getRegistrations?.().catch(() => []))?.length ?? -1;
+      const summary = JSON.stringify({
+        reason,
+        origin: location.origin,
+        path: redactDiagText(location.pathname),
+        online: navigator.onLine,
+        hidden: document.hidden,
+        vis: document.visibilityState,
+        idb: idbNames,
+        caches: cacheKeys,
+        sw: swCount,
+        ...extra,
+        errs: messengerErrorRing.slice(-5),
+      });
+      invoke('log_messenger_diag', { entry: summary })?.catch(() => {});
+    } catch {}
+  }
 
   const MESSENGER_DISCONNECTED_RE =
     /\b(?:waiting for network|no internet connection|unable to connect|trying to reconnect|connecting(?:\.\.\.|…)|you(?:'re|’re| are) offline)\b/i;
@@ -2216,6 +2284,7 @@
       const recentRecovery = now - lastOnlineAt < 25000 || now - lastWakeAt < 25000;
       const waitMs = recentRecovery ? 12000 : 20000;
       if (now - messengerReconnectSince >= waitMs) {
+        void reportMessengerDiagnostic('network_banner', { waitMs });
         renderE2eeHelper('network', curPath, 'Messenger is having trouble reconnecting.', 'Reconnect');
         return;
       }
@@ -2233,6 +2302,7 @@
         return;
       }
       if (now - e2eeStuckSince >= 6000) {
+        void reportMessengerDiagnostic('explicit_error');
         renderE2eeHelper('error', curPath, 'Messenger couldn’t finish loading this chat.', 'Reload');
       }
       return;
@@ -2283,10 +2353,27 @@
       e2eeStuckSince = now;
       return;
     }
+    if (now - e2eeStuckSince >= 20000 && stuckDiagLoggedPath !== curPath) {
+      stuckDiagLoggedPath = curPath;
+      void reportMessengerDiagnostic('stuck_20s', {
+        loader: hasLoader,
+        sidebarLoader: hasSidebarLoader,
+        stuckDlg: hasStuckDialog,
+        blankPane: hasBlankThreadPane,
+        composer: hasComposer,
+      });
+    }
     // Give Meta's E2EE WebWorker enough time (60s) to finish cold decryption. The old 22s
     // threshold fired on a perfectly healthy slow cold start and pushed people into resetting.
     if (now - e2eeStuckSince < 60000) return;
 
+    void reportMessengerDiagnostic('stuck_60s', {
+      loader: hasLoader,
+      sidebarLoader: hasSidebarLoader,
+      stuckDlg: hasStuckDialog,
+      blankPane: hasBlankThreadPane,
+      composer: hasComposer,
+    });
     renderE2eeHelper('e2ee', curPath, 'Encrypted chat taking unusually long?', 'Reload');
   }
 
