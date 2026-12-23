@@ -1,0 +1,26 @@
+[package]
+name = "nanami-play"
+version = "1.0.0"
+description = "Nanami Play - unified Steam-style game launcher with Steam/VNDB metadata and multi-platform support"
+authors = ["Maru"]
+edition = "2021"
+
+[lib]
+name = "nanami_play_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+uuid = { workspace = true }
+dirs = "6"
+rfd = "0.15"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

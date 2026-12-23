@@ -15,12 +15,11 @@ members = [
     "apps/maru-scanner/src-tauri",
     "apps/nami-desk/src-tauri",
     "apps/betterfacebook/src-tauri",
-    "apps/nanami-movies/src-tauri",
-    "apps/nanami-anime/src-tauri",
     "apps/dito-wireless/src-tauri",
     "apps/surveillance-hub/src-tauri",
     "apps/puyo-sensei/src-tauri",
     "apps/nanami-receipts/src-tauri",
+    "apps/nanami-play/src-tauri",
 ]
 
 [workspace.dependencies]

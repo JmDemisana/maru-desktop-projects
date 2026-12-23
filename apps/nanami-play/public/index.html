@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nanami Play</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <header class="topbar glass">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <circle cx="6" cy="12" r="2.5" fill="#66c0f4" />
+            <polygon points="10,6 20,12 10,18" fill="#5cd682" />
+          </svg>
+        </div>
+        <span class="brand-title">Nanami Play</span>
+        <span class="brand-count" id="totalCountBadge">0 games</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="view-switcher">
+          <button class="seg-btn active" id="viewDetailBtn" data-view="detail">Library</button>
+          <button class="seg-btn" id="viewGridBtn" data-view="grid">Cover Grid</button>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-glass" id="scanBtn" title="Scan Steam, Epic, GOG, itch.io, and configured folders">
+          Scan PC
+        </button>
+        <button class="btn btn-accent" id="addGameBtn">+ Add Game</button>
+        <button class="btn btn-glass btn-icon" id="settingsBtn" title="Settings">
+          &#9881;
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar glass">
+        <div class="sidebar-controls">
+          <input
+            type="text"
+            id="searchInput"
+            class="input-glass"
+            placeholder="Search library..."
+            autocomplete="off"
+          />
+          <div class="filter-pills" id="filterPills">
+            <button class="pill active" data-filter="all">All</button>
+            <button class="pill" data-filter="favorites">Favorites</button>
+            <button class="pill" data-filter="steam">Steam</button>
+            <button class="pill" data-filter="exe">EXE</button>
+            <button class="pill" data-filter="vn">VN</button>
+            <button class="pill" data-filter="other">Other</button>
+          </div>
+        </div>
+        <div class="game-list" id="gameList"></div>
+      </aside>
+
+      <main class="stage" id="stage">
+        <!-- Detail View -->
+        <section class="detail-view" id="detailView"></section>
+
+        <!-- Cover Grid View -->
+        <section class="grid-view hidden" id="gridView"></section>
+      </main>
+    </div>
+
+    <!-- Metadata Matcher Modal (Steam Store & VNDB) -->
+    <div class="modal-backdrop hidden" id="metadataModal">
+      <div class="modal glass-strong">
+        <div class="modal-header">
+          <div>
+            <h2>Pull Game Info &amp; Artwork</h2>
+            <p class="modal-sub" id="metaModalSub">Match this game with Steam Store or VNDB metadata</p>
+          </div>
+          <button class="btn btn-glass btn-icon" data-close="metadataModal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="meta-source-row">
+            <div class="view-switcher">
+              <button class="seg-btn active" id="metaSrcSteam" data-source="steam">Steam Store</button>
+              <button class="seg-btn" id="metaSrcVndb" data-source="vndb">VNDB (Visual Novels)</button>
+            </div>
+            <div class="meta-search-bar">
+              <input type="text" id="metaSearchInput" class="input-glass" placeholder="Search game title..." />
+              <button class="btn btn-accent" id="metaSearchBtn">Search</button>
+            </div>
+          </div>
+          <div class="meta-results" id="metaResults">
+            <div class="empty-hint">Enter a title and click Search to pull cover art, hero banner, logo, and description.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Add / Edit Game Modal -->
+    <div class="modal-backdrop hidden" id="gameModal">
+      <div class="modal glass-strong">
+        <div class="modal-header">
+          <h2 id="gameModalTitle">Add Game</h2>
+          <button class="btn btn-glass btn-icon" data-close="gameModal">&times;</button>
+        </div>
+        <form class="modal-body form-grid" id="gameForm">
+          <input type="hidden" id="editGameId" />
+          <label class="field span-2">
+            <span>Game Title</span>
+            <input type="text" id="fieldTitle" class="input-glass" required placeholder="e.g. Hollow Knight, Clannad, Celeste" />
+          </label>
+          <label class="field">
+            <span>Source Platform</span>
+            <select id="fieldPlatform" class="input-glass">
+              <option value="exe">Standalone EXE</option>
+              <option value="vn">Visual Novel</option>
+              <option value="steam">Steam</option>
+              <option value="epic">Epic Games</option>
+              <option value="gog">GOG</option>
+              <option value="itch">itch.io</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Optional Steam AppID (for art/info)</span>
+            <input type="number" id="fieldSteamAppId" class="input-glass" placeholder="e.g. 367520" />
+          </label>
+          <label class="field span-2">
+            <span>Launch Target (EXE path, Steam AppID, or URI)</span>
+            <div class="input-row">
+              <input type="text" id="fieldTarget" class="input-glass" required placeholder="C:\Games\MyGame\game.exe" />
+              <button type="button" class="btn btn-glass" id="browseExeBtn">Browse EXE</button>
+            </div>
+          </label>
+          <label class="field span-2">
+            <span>Working / Install Directory (optional)</span>
+            <div class="input-row">
+              <input type="text" id="fieldWorkDir" class="input-glass" placeholder="Auto-detected from EXE folder" />
+              <button type="button" class="btn btn-glass" id="browseWorkDirBtn">Browse</button>
+            </div>
+          </label>
+          <label class="field span-2">
+            <span>Launch Arguments (optional)</span>
+            <input type="text" id="fieldArgs" class="input-glass" placeholder="e.g. -windowed -skipintro" />
+          </label>
+          <label class="checkbox-row span-2">
+            <input type="checkbox" id="fieldLocaleEmulator" />
+            <span>Launch with Locale Emulator (LEProc.exe) for Japanese Visual Novels</span>
+          </label>
+          <label class="field span-2">
+            <span>Custom Cover URL (optional)</span>
+            <input type="text" id="fieldCoverUrl" class="input-glass" placeholder="Auto-filled when pulling Steam or VNDB info" />
+          </label>
+          <label class="field span-2">
+            <span>Custom Hero Banner URL (optional)</span>
+            <input type="text" id="fieldHeroUrl" class="input-glass" placeholder="Auto-filled when pulling Steam or VNDB info" />
+          </label>
+          <div class="modal-footer span-2">
+            <button type="button" class="btn btn-glass" data-close="gameModal">Cancel</button>
+            <button type="submit" class="btn btn-play">Save Game</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop hidden" id="settingsModal">
+      <div class="modal glass-strong">
+        <div class="modal-header">
+          <h2>Launcher Settings &amp; Folders</h2>
+          <button class="btn btn-glass btn-icon" data-close="settingsModal">&times;</button>
+        </div>
+        <form class="modal-body form-grid" id="settingsForm">
+          <label class="field span-2">
+            <span>Steam Install Path</span>
+            <div class="input-row">
+              <input type="text" id="setSteamPath" class="input-glass" placeholder="C:\Program Files (x86)\Steam" />
+              <button type="button" class="btn btn-glass" id="browseSteamBtn">Browse</button>
+            </div>
+          </label>
+          <label class="field span-2">
+            <span>Locale Emulator Path (LEProc.exe)</span>
+            <div class="input-row">
+              <input type="text" id="setLePath" class="input-glass" placeholder="C:\Tools\LocaleEmulator\LEProc.exe" />
+              <button type="button" class="btn btn-glass" id="browseLeBtn">Browse</button>
+            </div>
+          </label>
+          <div class="field span-2">
+            <span>Visual Novel Folders (each subfolder scanned as a VN)</span>
+            <div class="folder-list" id="vnFoldersList"></div>
+            <button type="button" class="btn btn-glass btn-sm" id="addVnFolderBtn">+ Add VN Folder</button>
+          </div>
+          <div class="field span-2">
+            <span>Standalone PC Game Folders (each subfolder scanned as EXE)</span>
+            <div class="folder-list" id="customFoldersList"></div>
+            <button type="button" class="btn btn-glass btn-sm" id="addCustomFolderBtn">+ Add Game Folder</button>
+          </div>
+          <div class="modal-footer span-2">
+            <button type="button" class="btn btn-glass" data-close="settingsModal">Close</button>
+            <button type="submit" class="btn btn-accent">Save Settings</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Screenshot Lightbox -->
+    <div class="modal-backdrop hidden" id="lightboxModal">
+      <div class="lightbox-wrap">
+        <img id="lightboxImg" src="" alt="Screenshot preview" />
+        <button class="btn btn-glass lightbox-close" data-close="lightboxModal">&times;</button>
+      </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

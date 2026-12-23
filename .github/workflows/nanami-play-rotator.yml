@@ -1,0 +1,105 @@
+name: Nanami Play Rotator
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/nanami-play/**"
+      - "Cargo.toml"
+      - ".github/workflows/nanami-play-rotator.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nanami-play-rotator
+  cancel-in-progress: false
+
+jobs:
+  windows-rotator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve Rotator version
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "apps/nanami-play/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $baseVer = $pkg.version
+          $rotatorVer = "$baseVer-rotator.$env:GITHUB_RUN_NUMBER"
+          "PLAY_BASE_VERSION=$baseVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PLAY_ROTATOR_VERSION=$rotatorVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Building Nanami Play $rotatorVer"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Run Rust unit tests
+        run: cargo test -p nanami-play
+
+      - name: Build Nanami Play Windows installer
+        working-directory: apps/nanami-play
+        run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
+
+      - name: Stage Rotator assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Missing NSIS setup EXE" }
+          $outName = "NanamiPlay-rotator-x64-setup.exe"
+          Copy-Item $exe.FullName "out/$outName"
+          $exeHash = (Get-FileHash "out/$outName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  $outName" | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
+          $meta = [ordered]@{
+            version = $env:PLAY_ROTATOR_VERSION
+            baseVersion = $env:PLAY_BASE_VERSION
+            runNumber = [int]$env:GITHUB_RUN_NUMBER
+            commit = $env:GITHUB_SHA
+            sha256 = $exeHash
+            exeSize = (Get-Item "out/$outName").Length
+          }
+          $meta | ConvertTo-Json -Depth 4 | Set-Content -Path "out/update.json" -Encoding utf8
+
+      - name: Upload Rotator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nanami-play-rotator-${{ env.PLAY_ROTATOR_VERSION }}
+          path: out/*
+          if-no-files-found: error
+
+      - name: Publish rolling Rotator prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nanami-play-rotator
+          target_commitish: ${{ github.sha }}
+          name: Nanami Play (${{ env.PLAY_ROTATOR_VERSION }})
+          draft: false
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            out/NanamiPlay-rotator-x64-setup.exe
+            out/SHA256SUMS.txt
+            out/update.json
+          body: |
+            Rolling Windows build for **Nanami Play** (`${{ env.PLAY_ROTATOR_VERSION }}`).
+
+            Features:
+            - Modernized Steam + Fluent Glass UI (Library Detail + Cover Grid views)
+            - Auto-scans Steam (VDF/ACF), Epic Games, GOG, itch.io, Visual Novel folders (`D:\vn`), and standalone EXEs
+            - Launches every game natively via its true platform (`steam://`, Epic URI, direct EXE, or Locale Emulator `LEProc.exe`)
+            - One-click Steam Store & VNDB metadata matcher to pull real cover art, hero banners, logos, screenshots, and descriptions onto ANY game
+            - Built-in playtime tracking and personal notes
