@@ -1,10 +1,16 @@
 (() => {
-  if (window !== window.top || location.protocol !== 'https:' ||
-      !/(?:^|\.)(?:facebook|messenger)\.com$/.test(location.hostname)) {
+  if (
+    window !== window.top ||
+    location.protocol !== 'https:' ||
+    !/^(?:www\.|web\.)?facebook\.com$|^(?:www\.)?messenger\.com$/i.test(location.hostname)
+  ) {
     return;
   }
 
+  if (document.getElementById('bf-startup-cover')) return;
+
   const style = document.createElement('style');
+  style.id = 'bf-startup-cover-style';
   style.textContent = `
     #bf-startup-cover {
       position: fixed;
@@ -37,7 +43,8 @@
   function mount() {
     const root = document.documentElement;
     if (!root) return false;
-    root.append(style, cover);
+    (document.head || root).appendChild(style);
+    (document.body || root).appendChild(cover);
     return true;
   }
 
@@ -63,14 +70,19 @@
 
   // Let Facebook load normally if the main enhancement script fails to initialize.
   const timeout = setTimeout(finish, 4500);
-  window.__bfFinishLoading = () => {
+  window.__bfFinishLoading = (force = false) => {
+    if (force) {
+      finish();
+      return;
+    }
     const root = document.documentElement;
     if (!root?.hasAttribute('data-bf-shell') || !document.getElementById('bf-content-style')) {
       return;
     }
+    const isFbWebHost = /^(?:www\.|web\.)?facebook\.com$/i.test(location.hostname);
     const isHome =
+      isFbWebHost &&
       (location.pathname === '/' || location.pathname === '' || location.pathname === '/home.php') &&
-      !location.hostname.includes('messenger.com') &&
       root.getAttribute('data-bf-auth') !== '1';
     const wantMultiCol =
       Number(root.getAttribute('data-bf-cols') || window.__BF_INITIAL_SETTINGS__?.feedColumns || 1) > 1;

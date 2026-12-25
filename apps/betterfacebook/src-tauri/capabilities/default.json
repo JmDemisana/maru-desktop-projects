@@ -2,20 +2,20 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "betterfacebook-remote",
   "description": "Permissions for the Facebook content webview",
-  "webviews": ["fb", "bf-popup-*"],
+  "webviews": ["fb"],
   "local": false,
   "remote": {
     "urls": [
       "https://facebook.com",
       "https://facebook.com/*",
-      "https://*.facebook.com",
-      "https://*.facebook.com/*",
+      "https://www.facebook.com",
+      "https://www.facebook.com/*",
+      "https://web.facebook.com",
+      "https://web.facebook.com/*",
       "https://messenger.com",
       "https://messenger.com/*",
-      "https://*.messenger.com",
-      "https://*.messenger.com/*",
-      "https://*.meta.com",
-      "https://*.meta.com/*"
+      "https://www.messenger.com",
+      "https://www.messenger.com/*"
     ]
   },
   "permissions": ["facebook-commands"]

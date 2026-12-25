@@ -4,7 +4,6 @@
   "description": "Permissions for the permanent local sidebar and settings webview",
   "webviews": ["shell"],
   "permissions": [
-    "core:default",
     "default-commands"
   ]
 }

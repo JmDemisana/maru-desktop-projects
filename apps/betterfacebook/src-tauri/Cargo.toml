@@ -1,6 +1,6 @@
 [package]
 name = "betterfacebook"
-version = "1.0.4"
+version = "5.0.0"
 description = "Clean, ad-free, multi-account Facebook & Messenger desktop client"
 authors = ["Maru"]
 edition = "2021"
@@ -27,5 +27,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Security",
     "Win32_Foundation",
-    "Win32_UI_Shell"
+    "Win32_UI_Shell",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Storage_Packaging_Appx"
 ] }

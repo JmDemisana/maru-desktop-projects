@@ -34,40 +34,62 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Resolve release tag and version
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
-          if ($tag -match '^betterfacebook-r([0-9]{1,6})$') {
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG.Trim() } else { $env:GITHUB_REF_NAME.Trim() }
+          if ($tag -match '^betterfacebook-r([1-9][0-9]{0,5})$') {
             $relNum = [int]$Matches[1]
+            if (-not (Test-Path "apps/betterfacebook/BETTERFACEBOOK_RELEASE")) {
+              throw "Missing apps/betterfacebook/BETTERFACEBOOK_RELEASE"
+            }
+            $fileRelRaw = (Get-Content "apps/betterfacebook/BETTERFACEBOOK_RELEASE" -Raw).Trim()
+            if ($fileRelRaw -ne "$relNum") {
+              throw "Tag '$tag' expects apps/betterfacebook/BETTERFACEBOOK_RELEASE to be '$relNum', but found '$fileRelRaw'. Bump BETTERFACEBOOK_RELEASE before tagging."
+            }
             $ver = "$relNum"
             $display = "Release $relNum"
             $exeName = "BetterFacebook-r$relNum-x64-setup.exe"
-            $verCode = ($relNum * 1000) + 999
+            $msiName = "BetterFacebook-r$relNum-x64.msi"
+            $verCode = 10000000 + ($relNum * 10000) + 9999
+            $tauriVer = "$relNum.0.0"
           } elseif ($tag -match '^betterfacebook[-/]v([0-9]+\.[0-9]+\.[0-9]+)$') {
             $ver = $Matches[1]
             $display = $ver
             $exeName = "BetterFacebook_${ver}_x64-setup.exe"
+            $msiName = "BetterFacebook_${ver}_x64.msi"
             $parts = $ver.Split('.')
             $verCode = ([int]$parts[0] * 10000) + ([int]$parts[1] * 100) + [int]$parts[2]
+            $tauriVer = $ver
           } else {
             throw "Expected stable tag betterfacebook-rN (e.g. betterfacebook-r6), got '$tag'"
           }
-          $title = if ($env:INPUT_TITLE) {
-            $env:INPUT_TITLE
-          } else {
-            "BetterFacebook $display"
-          }
+
+          $rawTitle = if ($env:INPUT_TITLE) { $env:INPUT_TITLE } else { "BetterFacebook $display" }
+          $title = ($rawTitle -replace '[\r\n]+', ' ').Trim()
+          if (-not $title) { $title = "BetterFacebook $display" }
+
           $sha = (git rev-parse HEAD).Trim()
+          $overridePath = Join-Path $env:RUNNER_TEMP "tauri-stable-override.json"
+          @{ version = $tauriVer } | ConvertTo-Json -Compress | Set-Content -Path $overridePath -Encoding utf8
+
           "BF_RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_DISPLAY_LABEL=$display" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_VERSION_CODE=$verCode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_EXE_NAME=$exeName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_MSI_NAME=$msiName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_RELEASE_TITLE=$title" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_SHA=$sha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Output "Building $title (version=$ver, code=$verCode) from $sha (tag $tag)"
+          "BF_TAURI_VERSION=$tauriVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_TAURI_OVERRIDE=$overridePath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Building $title (version=$ver, code=$verCode, tauri=$tauriVer) from $sha (tag $tag)"
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_TITLE: ${{ inputs.release_title }}
@@ -86,54 +108,61 @@ jobs:
           BF_BUILD_VERSION: ${{ env.BF_VERSION }}
           BF_BUILD_LABEL: ${{ env.BF_DISPLAY_LABEL }}
           BF_VERSION_CODE: ${{ env.BF_VERSION_CODE }}
-        run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build
+        run: npm exec --yes --package '@tauri-apps/cli@2.12.6' -- tauri build --config "${{ env.BF_TAURI_OVERRIDE }}"
 
       - name: Stage versioned and latest stable assets
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path out, latest | Out-Null
-          $exe = Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe" | Select-Object -First 1
-          $msi = Get-ChildItem "target/release/bundle/msi" -Filter "*.msi" | Select-Object -First 1
+          $exe = Get-ChildItem "target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          $msi = Get-ChildItem "target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
           if (-not $exe) { throw "Missing NSIS setup EXE" }
+          if (-not $msi) { throw "Missing WiX MSI installer" }
 
           $ver = $env:BF_VERSION
           $exeName = $env:BF_EXE_NAME
-          Copy-Item $exe.FullName "out/$exeName"
-          Copy-Item $exe.FullName "latest/BetterFacebook-latest-x64-setup.exe"
+          $msiName = $env:BF_MSI_NAME
+
+          Copy-Item $exe.FullName "out/$exeName" -Force
+          Copy-Item $exe.FullName "latest/BetterFacebook-latest-x64-setup.exe" -Force
+          Copy-Item $msi.FullName "out/$msiName" -Force
+          Copy-Item $msi.FullName "latest/BetterFacebook-latest-x64.msi" -Force
 
           $exeHash = (Get-FileHash "out/$exeName" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $outHashes = @("$exeHash  $exeName")
-          $latestHashes = @("$exeHash  BetterFacebook-latest-x64-setup.exe")
+          $msiHash = (Get-FileHash "out/$msiName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeSize = (Get-Item "out/$exeName").Length
+          $msiSize = (Get-Item "out/$msiName").Length
 
-          $msiName = ""
-          $msiHash = ""
-          $msiSize = 0
-          if ($msi) {
-            $msiName = $msi.Name
-            Copy-Item $msi.FullName "out/$msiName"
-            Copy-Item $msi.FullName "latest/BetterFacebook-latest-x64.msi"
-            $msiSize = (Get-Item "out/$msiName").Length
-            $msiHash = (Get-FileHash "out/$msiName" -Algorithm SHA256).Hash.ToLowerInvariant()
-            $outHashes += "$msiHash  $msiName"
-            $latestHashes += "$msiHash  BetterFacebook-latest-x64.msi"
-          }
+          @(
+            "$exeHash  $exeName"
+            "$msiHash  $msiName"
+          ) | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
 
-          $outHashes | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
-          $latestHashes | Set-Content -Path "latest/SHA256SUMS.txt" -Encoding utf8
+          @(
+            "$exeHash  BetterFacebook-latest-x64-setup.exe"
+            "$msiHash  BetterFacebook-latest-x64.msi"
+          ) | Set-Content -Path "latest/SHA256SUMS.txt" -Encoding utf8
 
           $meta = [ordered]@{
+            channel = "stable"
             version = $ver
             displayLabel = $env:BF_DISPLAY_LABEL
+            tauriVersion = $env:BF_TAURI_VERSION
             versionCode = [int]$env:BF_VERSION_CODE
             tag = $env:BF_RELEASE_TAG
             commit = $env:BF_SHA
             sha256 = $exeHash
-            exeSize = (Get-Item "out/$exeName").Length
+            exeSize = $exeSize
             msiSha256 = $msiHash
             msiSize = $msiSize
           }
           $meta | ConvertTo-Json -Depth 4 | Set-Content -Path "out/update.json" -Encoding utf8
-          Copy-Item "out/update.json" "latest/update.json"
+          Copy-Item "out/update.json" "latest/update.json" -Force
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -156,7 +185,42 @@ jobs:
           files: |
             out/*
 
+      - name: Check whether betterfacebook-latest should advance
+        id: latest_guard
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $shouldUpdate = "true"
+          $curPath = Join-Path $env:RUNNER_TEMP "current-latest-update.json"
+          if (Test-Path $curPath) { Remove-Item $curPath -Force }
+
+          $releaseCheck = & gh release view betterfacebook-latest --repo $env:GITHUB_REPOSITORY --json tagName 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            $dlOut = & gh release download betterfacebook-latest --repo $env:GITHUB_REPOSITORY --pattern "update.json" --output $curPath --clobber 2>&1
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $curPath)) {
+              $existing = Get-Content $curPath -Raw | ConvertFrom-Json
+              $existingCode = 0
+              if ($null -ne $existing.versionCode) {
+                $existingCode = [int64]$existing.versionCode
+              }
+              $newCode = [int64]$env:BF_VERSION_CODE
+              if ($existingCode -gt $newCode) {
+                Write-Output "::warning::Skipping betterfacebook-latest overwrite: published versionCode ($existingCode, $($existing.displayLabel)) is newer than $newCode ($($env:BF_DISPLAY_LABEL))."
+                $shouldUpdate = "false"
+              }
+            } elseif (($dlOut -join "`n") -notmatch 'no assets|not found|404') {
+              throw "Failed to inspect existing betterfacebook-latest/update.json: $($dlOut -join "`n")"
+            }
+          } elseif (($releaseCheck -join "`n") -notmatch 'release not found|404') {
+            throw "Failed to inspect betterfacebook-latest release: $($releaseCheck -join "`n")"
+          }
+
+          "should_update=$shouldUpdate" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Publish rolling latest stable download release
+        if: steps.latest_guard.outputs.should_update == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: betterfacebook-latest
@@ -174,5 +238,6 @@ jobs:
             [Release notes](https://github.com/${{ github.repository }}/releases/tag/${{ env.BF_RELEASE_TAG }})
 
       - name: Point stable download tag at published commit
+        if: steps.latest_guard.outputs.should_update == 'true'
         shell: bash
         run: git push origin "+HEAD:refs/tags/betterfacebook-latest"

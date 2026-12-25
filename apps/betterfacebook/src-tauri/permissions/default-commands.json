@@ -3,44 +3,39 @@
   "permission": [
     {
       "identifier": "default-commands",
-      "description": "Allow BetterFacebook shell navigation, settings, multi-account management, external links, and RAM controls",
+      "description": "Allow BetterFacebook shell navigation, settings, multi-account management, external links, and updater controls",
       "commands": {
         "allow": [
           "get_settings",
           "save_settings",
           "navigate_fb",
+          "retry_fb_load",
           "open_post_composer",
           "fb_history_action",
           "set_overlay_open",
-          "report_stats",
-          "get_stats",
           "add_account",
           "rename_account",
           "switch_account",
           "remove_account",
           "logout_current_fb",
           "repair_messenger_e2ee",
-          "open_messenger_route",
-          "restart_messenger_session",
-          "log_messenger_diag",
           "open_external_url",
           "toggle_main_fullscreen",
           "toggle_sidebar_collapse",
           "check_for_updates",
+          "check_for_rotator_update",
           "install_update",
-          "trim_memory",
-          "focus_main_window",
-          "quit_app"
+          "install_rotator_update"
         ],
         "deny": []
       }
     },
     {
       "identifier": "facebook-commands",
-      "description": "Allow the embedded Facebook page to use its navigation and UI integration",
+      "description": "Allow the embedded Facebook page to use its scoped navigation, media, and UI integration",
       "commands": {
         "allow": [
-          "get_settings",
+          "get_fb_settings",
           "set_overlay_open",
           "report_stats",
           "repair_messenger_e2ee",
@@ -50,7 +45,9 @@
           "open_external_url",
           "toggle_main_fullscreen",
           "toggle_sidebar_collapse",
-          "focus_main_window"
+          "focus_main_window",
+          "fetch_image_data_url",
+          "save_media_url"
         ],
         "deny": []
       }
