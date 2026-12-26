@@ -56,6 +56,7 @@ STATUS_OPTIONS = [
     "Not Completed",
     "Completed",
     "Live/Sandbox",
+    "EOS",
 ]
 
 
