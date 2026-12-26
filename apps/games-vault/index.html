@@ -1055,10 +1055,42 @@
       gap: 8px;
       font-size: 12.5px;
       margin-bottom: 4px;
+      min-width: 0;
     }
-    .bar-name { font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 6px; }
-    .bar-num { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
+    .bar-name {
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .bar-name-txt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .bar-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
     .bar-num small { font-weight: 600; color: var(--ink-muted); margin-right: 6px; }
+    .sub-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px 18px;
+    }
+    @media (max-width: 1180px) {
+      .sub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .sub-grid { grid-template-columns: 1fr; }
+    }
     .bar-track { height: 7px; border-radius: 99px; background: var(--ice); overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
 
@@ -1881,15 +1913,15 @@
               </div>
               <div class="bar-num" style="font-size:14px;"><small>${plural(gpSubPayments, "payment")}</small>${fmtPhp(gpSubTotal)}</div>
             </div>
-            <div class="bar-list" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(310px, 1fr));gap:6px 14px;">
+            <div class="sub-grid">
               ${gpSubs.map((sub) => {
                 const pct = Math.max(3, Math.round((Number(sub.totalPhp || 0) / maxSubAmt) * 100));
-                const badge = sub.isGame ? `<span class="plat-pill" style="background:var(--f2p-bg);color:var(--f2p-fg);">Game</span>` : "";
+                const badge = sub.isGame ? `<span class="plat-pill" style="background:var(--f2p-bg);color:var(--f2p-fg);flex-shrink:0;">Game</span>` : "";
                 return `
-                  <div class="bar-item" style="cursor:default;">
+                  <div class="bar-item" style="cursor:default;min-width:0;" title="${esc(sub.name)} · ${plural(sub.payments || 0, "payment")} · ${fmtPhp(sub.totalPhp)}">
                     <div class="bar-head">
-                      <span class="bar-name">${esc(sub.name)} ${badge}</span>
-                      <span class="bar-num"><small>${plural(sub.payments || 0, "payment")}</small>${fmtPhp(sub.totalPhp)}</span>
+                      <span class="bar-name"><span class="bar-name-txt">${esc(sub.name)}</span>${badge}</span>
+                      <span class="bar-num"><small>${sub.payments || 0}×</small>${fmtPhp(sub.totalPhp)}</span>
                     </div>
                     <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:var(--store-gplay);"></div></div>
                   </div>
