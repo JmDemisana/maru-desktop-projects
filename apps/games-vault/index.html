@@ -65,6 +65,8 @@
       /* High-contrast worth & store pills */
       --worth-bg: #0F1D33;
       --worth-fg: #FFFFFF;
+      --dlc-bg: #EDE9FE;
+      --dlc-fg: #5B21B6;
       --f2p-bg: #E0F2FE;
       --f2p-fg: #075985;
       --unpriced-bg: #FEF3C7;
@@ -133,6 +135,8 @@
 
       --worth-bg: #0D9488;
       --worth-fg: #FFFFFF;
+      --dlc-bg: rgba(167, 139, 250, 0.24);
+      --dlc-fg: #DDD6FE;
       --f2p-bg: rgba(14, 165, 233, 0.22);
       --f2p-fg: #7DD3FC;
       --unpriced-bg: rgba(245, 158, 11, 0.22);
@@ -741,6 +745,12 @@
       line-height: 1.25;
       margin-top: 1px;
     }
+    .tile-prices {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
     .tile-price {
       flex-shrink: 0;
       padding: 2px 6px;
@@ -756,6 +766,7 @@
     }
     .tile-price.is-f2p { background: var(--f2p-bg); color: var(--f2p-fg); }
     .tile-price.is-unpriced { background: var(--unpriced-bg); color: var(--unpriced-fg); }
+    .tile-price.is-dlc { background: var(--dlc-bg); color: var(--dlc-fg); }
     .tile-bottom {
       display: flex;
       align-items: center;
@@ -820,11 +831,17 @@
       color: rgba(255, 255, 255, 0.72);
       letter-spacing: 1px;
     }
-    .card-price-tag {
+    .poster-prices {
       position: absolute;
       top: 6px;
       right: 6px;
       z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+    }
+    .card-price-tag {
       padding: 2px 7px;
       border-radius: 5px;
       font-family: "Bahnschrift", "Segoe UI", sans-serif;
@@ -837,6 +854,7 @@
     }
     .card-price-tag.is-f2p { background: var(--f2p-bg); color: var(--f2p-fg); box-shadow: none; }
     .card-price-tag.is-unpriced { background: var(--unpriced-bg); color: var(--unpriced-fg); box-shadow: none; }
+    .card-price-tag.is-dlc { background: #5B21B6; color: #FFFFFF; }
     .poster-body {
       padding: 7px 8px;
       display: flex;
@@ -902,7 +920,7 @@
       border-radius: 6px;
       padding: 4px 10px;
       display: grid;
-      grid-template-columns: 30px minmax(180px, 1.7fr) minmax(130px, 1.1fr) 118px 98px;
+      grid-template-columns: 30px minmax(180px, 1.7fr) minmax(130px, 1.1fr) 118px auto;
       align-items: center;
       gap: 10px;
       cursor: pointer;
@@ -1247,7 +1265,6 @@
       <div class="brand">
         <div class="brand-title-wrap">
           <div class="brand-name"><span class="brand-mark"></span>Games Vault</div>
-          <div class="brand-meta" id="brandMeta">Loading library…</div>
         </div>
         <div class="brand-actions">
           <button class="icon-btn" id="btnReload" title="Reload database">
@@ -1666,7 +1683,6 @@
 
       function renderSidebar() {
         const s = state.stats || { totalGames: 0, totalWorthPhp: 0, pcCount: 0, mobileCount: 0, crossCount: 0, byStore: [], byStatus: [] };
-        $("brandMeta").textContent = plural(s.totalGames, "game");
         $("modeUnique").classList.toggle("active", state.prefs.worthMode === "unique");
         $("modeCopies").classList.toggle("active", state.prefs.worthMode === "copies");
 
@@ -1956,7 +1972,7 @@
 
         $("stageTitle").textContent = title;
         $("stageWorthPill").hidden = false;
-        $("stageWorthPill").textContent = `${plural(list.length, "game")} · ${fmtPhp(filteredWorth)}`;
+        $("stageWorthPill").textContent = fmtPhp(filteredWorth);
 
         $("priceRibbon").querySelectorAll(".rbtn").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-price") === state.priceFilter);
@@ -2066,13 +2082,16 @@
               const c = storeStyle(o.store, o.category);
               return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
             }).join("");
-            const pText = (v.priceState === "f2p" && !(v.dlcPhp > 0)) ? "Free to Play" : (v.priceState === "unpriced" && !(v.dlcPhp > 0)) ? "Unpriced" : fmtPhp(v.worthPhp);
-            const subSpend = v.dlcPhp > 0 ? (v.priceState === "f2p" ? `F2P · DLC/In-App` : `+DLC ${fmtPhp(v.dlcPhp)}`) : "";
+            let baseClass = "tile-price";
+            let baseText = fmtPhp(v.retailPhp);
+            if (v.priceState === "f2p") { baseClass += " is-f2p"; baseText = "F2P"; }
+            else if (v.priceState === "unpriced") { baseClass += " is-unpriced"; baseText = "Unpriced"; }
+            const dlcPill = v.dlcPhp > 0 ? `<span class="tile-price is-dlc" title="DLC / In-App">${"+" + fmtPhp(v.dlcPhp)}</span>` : "";
             const metaLine = devPubText(g);
             return `
               <div class="list-row" data-gid="${esc(g.id)}">
                 ${g.coverUrl
-                  ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="window.__gvImgFb(this)" />`
+                  ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" alt="${esc(g.title)}" onerror="window.__gvImgFb(this)" />`
                   : `<div class="list-thumb-mono">${esc(initials(g.title))}</div>`}
                 <div style="min-width:0;">
                   <div class="card-title" style="font-size:13px;-webkit-line-clamp:1;">${esc(g.title)}</div>
@@ -2082,9 +2101,8 @@
                 <div class="list-status-col">
                   <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                 </div>
-                <div class="list-price">
-                  ${pText}
-                  ${subSpend ? `<small>${esc(subSpend)}</small>` : ""}
+                <div class="tile-prices" style="justify-content:flex-end;">
+                  <span class="${baseClass}">${baseText}</span>${dlcPill}
                 </div>
               </div>
             `;
@@ -2097,9 +2115,10 @@
               return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
             }).join("");
             let pClass = "card-price-tag";
-            let pText = fmtPhp(v.worthPhp);
-            if (v.priceState === "f2p" && !(v.dlcPhp > 0)) { pClass += " is-f2p"; pText = "F2P"; }
-            else if (v.priceState === "unpriced" && !(v.dlcPhp > 0)) { pClass += " is-unpriced"; pText = "Unpriced"; }
+            let pText = fmtPhp(v.retailPhp);
+            if (v.priceState === "f2p") { pClass += " is-f2p"; pText = "F2P"; }
+            else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
+            const dlcTag = v.dlcPhp > 0 ? `<div class="card-price-tag is-dlc" title="DLC / In-App">+${fmtPhp(v.dlcPhp)}</div>` : "";
 
             return `
               <article class="poster-card" data-gid="${esc(g.id)}">
@@ -2107,7 +2126,7 @@
                   ${g.coverUrl
                     ? `<img class="poster-img" src="${esc(g.coverUrl)}" loading="lazy" alt="${esc(g.title)}" onerror="window.__gvImgFb(this)" />`
                     : `<div class="card-media-mono">${esc(initials(g.title))}</div>`}
-                  <div class="${pClass}">${pText}</div>
+                  <div class="poster-prices"><div class="${pClass}">${pText}</div>${dlcTag}</div>
                 </div>
                 <div class="poster-body">
                   <div class="card-title" title="${esc(g.title)}">${esc(g.title)}</div>
@@ -2121,7 +2140,7 @@
             `;
           }).join("");
         } else {
-          // Default: High-density compact horizontal tiles (zero blurred filler, 40+ games per screen!)
+          // Default: High-density compact horizontal tiles (zero blurred filler, separate base + DLC/In-App pills!)
           grid.innerHTML = list.map((g) => {
             const v = g._val || {};
             const pills = (g.ownerships || []).map((o) => {
@@ -2129,11 +2148,10 @@
               return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
             }).join("");
             let pClass = "tile-price";
-            let pText = fmtPhp(v.worthPhp);
-            if (v.priceState === "f2p" && !(v.dlcPhp > 0)) { pClass += " is-f2p"; pText = "F2P"; }
-            else if (v.priceState === "unpriced" && !(v.dlcPhp > 0)) { pClass += " is-unpriced"; pText = "Unpriced"; }
-            const f2pBadge = (v.priceState === "f2p" && v.dlcPhp > 0) ? `<span class="plat-pill" style="background:var(--f2p-bg);color:var(--f2p-fg);">F2P</span>` : "";
-            const dlcBadge = v.dlcPhp > 0 ? `<span class="plat-pill" style="background:var(--accent-soft);color:var(--accent);">+DLC</span>` : "";
+            let pText = fmtPhp(v.retailPhp);
+            if (v.priceState === "f2p") { pClass += " is-f2p"; pText = "F2P"; }
+            else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
+            const dlcPill = v.dlcPhp > 0 ? `<span class="tile-price is-dlc" title="DLC / In-App">+${fmtPhp(v.dlcPhp)}</span>` : "";
 
             const dp = devPubText(g);
 
@@ -2146,12 +2164,12 @@
                   <div>
                     <div class="tile-top">
                       <div class="tile-title">${esc(g.title)}</div>
-                      <div class="${pClass}">${pText}</div>
+                      <div class="tile-prices"><span class="${pClass}">${pText}</span>${dlcPill}</div>
                     </div>
                     ${dp ? `<div class="tile-sub" title="${esc(dp)}">${esc(dp)}</div>` : ""}
                   </div>
                   <div class="tile-bottom">
-                    <div class="pill-row">${pills}${f2pBadge}${dlcBadge}</div>
+                    <div class="pill-row">${pills}</div>
                     <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                   </div>
                 </div>
