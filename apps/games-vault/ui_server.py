@@ -55,7 +55,7 @@ STATUS_OPTIONS = [
     "Not Played",
     "Not Completed",
     "Completed",
-    "Live",
+    "Live/Sandbox",
 ]
 
 
