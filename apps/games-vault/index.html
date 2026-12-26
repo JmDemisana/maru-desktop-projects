@@ -1507,6 +1507,7 @@
         prefs: { worthMode: "unique", stores: { pc: [], mobile: [] }, statuses: [], libraryPath: "" },
         stats: null,
         games: [],
+        subscriptions: { googlePlay: [] },
         libraryMtime: 0,
         view: "library", // "dashboard" | "library"
         device: "all",   // "all" | "PC" | "Mobile" | "Cross"
@@ -1601,6 +1602,7 @@
           state.prefs = data.prefs || state.prefs;
           state.stats = data.stats || null;
           state.games = Array.isArray(data.games) ? data.games : [];
+          state.subscriptions = data.subscriptions || { googlePlay: [] };
           state.libraryMtime = data.libraryMtime || 0;
           renderAll();
           $("libraryPane").scrollTop = libScroll;
@@ -1866,6 +1868,37 @@
         if (s.unpricedCount) coverageParts.push(`${s.unpricedCount} unpriced`);
         if (s.totalDlcPhp > 0) coverageParts.push(`+${fmtPhp(s.totalDlcPhp)} DLC`);
 
+        const gpSubs = (state.subscriptions && Array.isArray(state.subscriptions.googlePlay)) ? state.subscriptions.googlePlay : [];
+        const gpSubTotal = gpSubs.reduce((sum, x) => sum + Number(x.totalPhp || 0), 0);
+        const gpSubPayments = gpSubs.reduce((sum, x) => sum + Number(x.payments || 0), 0);
+        const maxSubAmt = Math.max(1, ...gpSubs.map((x) => Number(x.totalPhp || 0)));
+        const gpSubHtml = gpSubs.length ? `
+          <div class="dash-card">
+            <div class="dash-card-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div class="dash-card-title">Google Play Subscriptions</div>
+                <span class="plat-pill" style="background:var(--ice);color:var(--ink-muted);">Excluded from totals</span>
+              </div>
+              <div class="bar-num" style="font-size:14px;"><small>${plural(gpSubPayments, "payment")}</small>${fmtPhp(gpSubTotal)}</div>
+            </div>
+            <div class="bar-list" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(310px, 1fr));gap:6px 14px;">
+              ${gpSubs.map((sub) => {
+                const pct = Math.max(3, Math.round((Number(sub.totalPhp || 0) / maxSubAmt) * 100));
+                const badge = sub.isGame ? `<span class="plat-pill" style="background:var(--f2p-bg);color:var(--f2p-fg);">Game</span>` : "";
+                return `
+                  <div class="bar-item" style="cursor:default;">
+                    <div class="bar-head">
+                      <span class="bar-name">${esc(sub.name)} ${badge}</span>
+                      <span class="bar-num"><small>${plural(sub.payments || 0, "payment")}</small>${fmtPhp(sub.totalPhp)}</span>
+                    </div>
+                    <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:var(--store-gplay);"></div></div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        ` : "";
+
         const pane = $("dashboardPane");
         pane.innerHTML = `
           <div class="kpi-grid">
@@ -1900,6 +1933,8 @@
               <div class="bar-list">${statusBars}</div>
             </div>
           </div>
+
+          ${gpSubHtml}
 
           <div class="dash-card">
             <div class="dash-card-head">

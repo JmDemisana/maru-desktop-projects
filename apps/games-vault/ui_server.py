@@ -25,6 +25,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 LIBRARY_PATH = DATA_DIR / "library.json"
 PREFS_PATH = DATA_DIR / "prefs.json"
+SUBS_PATH = DATA_DIR / "subscriptions.json"
 
 DATA_LOCK = threading.RLock()
 SERVER_REF: ThreadingHTTPServer | None = None
@@ -109,6 +110,15 @@ def save_prefs(worth_mode: str) -> dict[str, Any]:
     with DATA_LOCK:
         write_json_atomic(PREFS_PATH, {"worthMode": worth_mode})
     return load_prefs()
+
+
+def load_subscriptions() -> dict[str, Any]:
+    with DATA_LOCK:
+        raw = read_json(SUBS_PATH, {"googlePlay": []})
+        if not isinstance(raw, dict):
+            return {"googlePlay": []}
+        gp = raw.get("googlePlay")
+        return {"googlePlay": gp if isinstance(gp, list) else []}
 
 
 def load_library() -> list[dict[str, Any]]:
@@ -411,6 +421,7 @@ class VaultHandler(BaseHTTPRequestHandler):
                 "prefs": prefs,
                 "stats": stats,
                 "games": enriched,
+                "subscriptions": load_subscriptions(),
                 "libraryMtime": mtime,
             })
             return
