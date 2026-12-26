@@ -691,12 +691,21 @@
       font-size: 13.5px;
       font-weight: 700;
       color: var(--ink);
-      line-height: 1.22;
+      line-height: 1.2;
       display: -webkit-box;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 1;
       -webkit-box-orient: vertical;
       overflow: hidden;
       min-width: 0;
+    }
+    .tile-sub {
+      font-size: 11px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.25;
+      margin-top: 1px;
     }
     .tile-price {
       flex-shrink: 0;
@@ -1314,23 +1323,27 @@
         <div class="field-row">
           <div class="field">
             <label class="label">Developer</label>
-            <input class="input" id="fDev" placeholder="Studio name" />
+            <input class="input" id="fDev" placeholder="Developer studio" />
           </div>
           <div class="field">
-            <label class="label">Release Year</label>
-            <input class="input" id="fYear" type="number" min="1970" max="2099" placeholder="2024" />
+            <label class="label">Publisher</label>
+            <input class="input" id="fPub" placeholder="Publisher" />
           </div>
         </div>
         <div class="field-row">
           <div class="field">
+            <label class="label">Release Year</label>
+            <input class="input" id="fYear" type="number" min="1970" max="2099" placeholder="2024" />
+          </div>
+          <div class="field">
             <label class="label">Play Status</label>
             <select class="select-full" id="fStatus"></select>
           </div>
-          <div class="field" style="justify-content:flex-end;">
-            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;padding:8px 2px;font-weight:600;color:var(--ink);">
-              <input type="checkbox" id="fF2p" /> Free to Play Game
-            </label>
-          </div>
+        </div>
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer;padding:2px 2px;font-weight:600;color:var(--ink);">
+            <input type="checkbox" id="fF2p" /> Free to Play Game
+          </label>
         </div>
         <div class="field-row">
           <div class="field">
@@ -1468,6 +1481,16 @@
       }
       window.__gvImgFb = imgFallback;
 
+      function devPubText(g) {
+        const dev = (g.developer || "").trim();
+        const pub = (g.publisher || "").trim();
+        if (dev && pub) {
+          if (dev.toLowerCase() === pub.toLowerCase()) return dev;
+          return `${dev} · ${pub}`;
+        }
+        return dev || pub || "";
+      }
+
       function initials(title) {
         const words = String(title || "G").trim().split(/\s+/).filter(Boolean);
         return (words.length >= 2 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
@@ -1546,6 +1569,7 @@
             const hay = [
               g.title,
               g.developer,
+              g.publisher,
               g.notes,
               g.status,
               ...owns.map((o) => `${o.store} ${o.category} ${storeLabel(o.store, o.category)}`),
@@ -1947,7 +1971,7 @@
             }).join("");
             const pText = v.priceState === "f2p" ? "Free to Play" : v.priceState === "unpriced" ? "Unpriced" : fmtPhp(v.worthPhp);
             const subSpend = v.dlcPhp > 0 ? `+DLC ${fmtPhp(v.dlcPhp)}` : "";
-            const metaLine = [g.developer, g.releaseYear].filter(Boolean).join(" · ");
+            const metaLine = devPubText(g);
             return `
               <div class="list-row" data-gid="${esc(g.id)}">
                 ${g.coverUrl
@@ -1955,7 +1979,7 @@
                   : `<div class="list-thumb-mono">${esc(initials(g.title))}</div>`}
                 <div style="min-width:0;">
                   <div class="card-title" style="font-size:13px;-webkit-line-clamp:1;">${esc(g.title)}</div>
-                  ${metaLine ? `<div class="card-meta">${esc(metaLine)}</div>` : ""}
+                  ${metaLine ? `<div class="card-meta" title="${esc(metaLine)}">${esc(metaLine)}</div>` : ""}
                 </div>
                 <div class="pill-row">${pills}</div>
                 <div class="list-status-col">
@@ -1990,6 +2014,7 @@
                 </div>
                 <div class="poster-body">
                   <div class="card-title" title="${esc(g.title)}">${esc(g.title)}</div>
+                  ${devPubText(g) ? `<div class="card-meta" title="${esc(devPubText(g))}">${esc(devPubText(g))}</div>` : ""}
                   <div class="tile-bottom">
                     <div class="pill-row">${pills}</div>
                     <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
@@ -2012,15 +2037,20 @@
             else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
             const dlcBadge = v.dlcPhp > 0 ? `<span class="plat-pill" style="background:var(--accent-soft);color:var(--accent);">+DLC</span>` : "";
 
+            const dp = devPubText(g);
+
             return `
-              <article class="tile" data-gid="${esc(g.id)}" title="${esc([g.title, g.developer, g.releaseYear].filter(Boolean).join(" · "))}">
+              <article class="tile" data-gid="${esc(g.id)}" title="${esc([g.title, dp, g.releaseYear].filter(Boolean).join(" · "))}">
                 ${g.coverUrl
                   ? `<img class="tile-cover" src="${esc(g.coverUrl)}" loading="lazy" alt="${esc(g.title)}" onerror="window.__gvImgFb(this)" />`
                   : `<div class="tile-cover-mono">${esc(initials(g.title))}</div>`}
                 <div class="tile-main">
-                  <div class="tile-top">
-                    <div class="tile-title">${esc(g.title)}</div>
-                    <div class="${pClass}">${pText}</div>
+                  <div>
+                    <div class="tile-top">
+                      <div class="tile-title">${esc(g.title)}</div>
+                      <div class="${pClass}">${pText}</div>
+                    </div>
+                    ${dp ? `<div class="tile-sub" title="${esc(dp)}">${esc(dp)}</div>` : ""}
                   </div>
                   <div class="tile-bottom">
                     <div class="pill-row">${pills}${dlcBadge}</div>
@@ -2142,6 +2172,7 @@
           $("fTitle").value = g.title || "";
           $("fCover").value = g.coverUrl || "";
           $("fDev").value = g.developer || "";
+          $("fPub").value = g.publisher || "";
           $("fYear").value = g.releaseYear || "";
           $("fStatus").value = g.status || "Not Played";
           $("fF2p").checked = !!g.isFreeToPlay;
@@ -2153,6 +2184,7 @@
           $("fTitle").value = "";
           $("fCover").value = "";
           $("fDev").value = "";
+          $("fPub").value = "";
           $("fYear").value = "";
           $("fStatus").value = "Not Played";
           $("fF2p").checked = false;
@@ -2177,6 +2209,7 @@
           title,
           coverUrl: $("fCover").value.trim(),
           developer: $("fDev").value.trim(),
+          publisher: $("fPub").value.trim(),
           releaseYear: $("fYear").value.trim() || null,
           status: $("fStatus").value,
           isFreeToPlay: $("fF2p").checked,

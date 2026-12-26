@@ -448,6 +448,7 @@ class VaultHandler(BaseHTTPRequestHandler):
                 "status": str(body.get("status") or "Not Played"),
                 "coverUrl": str(body.get("coverUrl") or "").strip(),
                 "developer": str(body.get("developer") or "").strip(),
+                "publisher": str(body.get("publisher") or "").strip(),
                 "releaseYear": int(ry) if ry.isdigit() else None,
                 "retailPricePhp": retail_val,
                 "dlcSpendPhp": safe_float(body.get("dlcSpendPhp")) or 0.0,
@@ -502,7 +503,7 @@ class VaultHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Game not found."})
             return
 
-        for f in ("title", "status", "coverUrl", "developer", "notes", "priceSource"):
+        for f in ("title", "status", "coverUrl", "developer", "publisher", "notes", "priceSource"):
             if f in body:
                 target[f] = str(body[f] or "").strip()
         if "releaseYear" in body:

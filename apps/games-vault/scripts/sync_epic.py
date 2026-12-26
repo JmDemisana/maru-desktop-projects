@@ -395,13 +395,20 @@ def main() -> None:
         if not target and nt:
             target = next((g for g in games if normalize_title(g.get("title") or "") == nt), None)
 
+        ca = cat.get("customAttributes") or {}
+        dev_name = ((ca.get("developerName") or {}).get("value") or cat.get("developer") or "").strip()
+        ns_offers = offers_by_ns.get(ns) or []
+        seller_pub = next(((o.get("seller") or {}).get("name") for o in ns_offers if isinstance(o, dict) and (o.get("seller") or {}).get("name")), "")
+        pub_name = ((ca.get("publisherName") or {}).get("value") or seller_pub or dev_name).strip()
+
         if not target:
             target = {
                 "id": str(uuid.uuid4()),
                 "title": title,
                 "status": "Not Played",
                 "coverUrl": cover,
-                "developer": cat.get("developer") or "",
+                "developer": dev_name,
+                "publisher": pub_name,
                 "releaseYear": rel_year,
                 "retailPricePhp": retail_php if (retail_php and retail_php > 0) else None,
                 "dlcSpendPhp": 0.0,
@@ -427,8 +434,10 @@ def main() -> None:
         else:
             if not target.get("coverUrl") and cover:
                 target["coverUrl"] = cover
-            if not target.get("developer") and cat.get("developer"):
-                target["developer"] = cat["developer"]
+            if not target.get("developer") and dev_name:
+                target["developer"] = dev_name
+            if not target.get("publisher") and pub_name:
+                target["publisher"] = pub_name
             if not target.get("releaseYear") and rel_year:
                 target["releaseYear"] = rel_year
             owns = target.setdefault("ownerships", [])

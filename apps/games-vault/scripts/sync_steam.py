@@ -183,6 +183,45 @@ def fetch_steam_prices_batch(appids: list[int], country: str = "ph") -> dict[int
     return results
 
 
+def fetch_steam_storebrowse_batch(appids: list[int], country: str = "PH") -> dict[int, dict[str, Any]]:
+    """Batch-fetch developer, publisher, and release year for up to 80 appids per call."""
+    out: dict[int, dict[str, Any]] = {}
+    unique_ids = sorted({int(a) for a in appids if a})
+    for i in range(0, len(unique_ids), 80):
+        chunk = unique_ids[i : i + 80]
+        payload = json.dumps({
+            "ids": [{"appid": a} for a in chunk],
+            "context": {"language": "english", "country_code": country},
+            "data_request": {"include_basic_info": True, "include_release": True},
+        })
+        st, body = http_get(
+            "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + urllib.parse.quote(payload),
+            timeout=25,
+        )
+        if st != 200:
+            continue
+        try:
+            items = (json.loads(body).get("response") or {}).get("store_items") or []
+        except Exception:
+            items = []
+        for it in items:
+            aid = it.get("appid")
+            if not aid:
+                continue
+            bi = it.get("basic_info") or {}
+            devs = [x.get("name", "").strip() for x in (bi.get("developers") or []) if x.get("name")]
+            pubs = [x.get("name", "").strip() for x in (bi.get("publishers") or []) if x.get("name")]
+            rel_ts = (it.get("release") or {}).get("steam_release_date")
+            rel_yr = datetime.fromtimestamp(rel_ts, timezone.utc).year if isinstance(rel_ts, (int, float)) and rel_ts > 0 else None
+            out[int(aid)] = {
+                "developer": ", ".join(devs[:2]),
+                "publisher": ", ".join(pubs[:2]),
+                "releaseYear": rel_yr,
+            }
+        time.sleep(0.12)
+    return out
+
+
 def fetch_steam_basic_meta(appid: int, country: str = "ph") -> dict[str, Any]:
     st, body = http_get(
         f"https://store.steampowered.com/api/appdetails?appids={appid}&cc={country}&filters=basic,developers,release_date,price_overview",
@@ -233,8 +272,10 @@ def main() -> None:
         g for g in steam_games
         if not re.search(r"\b(dedicated server|sdk|soundtrack|playtest|public test|test server|benchmark)\b", g.get("name") or "", re.I)
     ]
-    print(f"Found {len(filtered)} Steam games (from {len(steam_games)} total). Fetching PH prices...", flush=True)
-    prices = fetch_steam_prices_batch([g["appid"] for g in filtered], country="ph")
+    print(f"Found {len(filtered)} Steam games (from {len(steam_games)} total). Fetching PH prices and metadata...", flush=True)
+    all_aids = [g["appid"] for g in filtered]
+    prices = fetch_steam_prices_batch(all_aids, country="ph")
+    meta_map = fetch_steam_storebrowse_batch(all_aids, country="PH")
 
     # Double-check entries that came back as empty price_overview (distinguish real F2P vs delisted paid)
     raw_lib = json.loads(LIBRARY_PATH.read_text(encoding="utf-8")) if LIBRARY_PATH.is_file() else {"games": []}
@@ -271,6 +312,10 @@ def main() -> None:
 
         play_mins = int(sg.get("playtimeMinutes") or 0)
         inferred_status = "Not Played"
+        smeta = meta_map.get(aid) or {}
+        dev = smeta.get("developer") or ""
+        pub = smeta.get("publisher") or ""
+        rel_yr = smeta.get("releaseYear")
 
         if not target:
             target = {
@@ -278,8 +323,9 @@ def main() -> None:
                 "title": title,
                 "status": inferred_status,
                 "coverUrl": cover,
-                "developer": "",
-                "releaseYear": None,
+                "developer": dev,
+                "publisher": pub,
+                "releaseYear": rel_yr,
                 "retailPricePhp": retail if (retail and retail > 0) else None,
                 "dlcSpendPhp": 0.0,
                 "isFreeToPlay": bool(is_f2p and not (retail and retail > 0)),
@@ -304,6 +350,12 @@ def main() -> None:
         else:
             if not target.get("coverUrl"):
                 target["coverUrl"] = cover
+            if not target.get("developer") and dev:
+                target["developer"] = dev
+            if not target.get("publisher") and pub:
+                target["publisher"] = pub
+            if not target.get("releaseYear") and rel_yr:
+                target["releaseYear"] = rel_yr
             owns = target.setdefault("ownerships", [])
             mo = next((o for o in owns if o.get("externalId") == ext_id or (o.get("store") == "Steam" and o.get("category") == "PC")), None)
             if mo:
