@@ -581,13 +581,14 @@ def _shutdown_server() -> None:
 
 def _watch_parent_stdin() -> None:
     try:
+        fd = sys.stdin.fileno()
         while True:
-            chunk = sys.stdin.buffer.read(1)
+            chunk = os.read(fd, 1)
             if not chunk:
                 break
     except Exception:
         pass
-    _shutdown_server()
+    os._exit(0)
 
 
 def main() -> None:

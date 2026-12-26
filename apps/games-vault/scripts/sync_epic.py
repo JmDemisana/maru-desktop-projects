@@ -324,7 +324,7 @@ def main() -> None:
         if not (cats & {"games", "games/edition/base", "applications"}):
             continue
         title = (cat.get("title") or rec["appName"] or "").strip()
-        if not title or re.search(r"\b(public testing|test server|pts|experimental)\b", title, re.I):
+        if not title or re.search(r"\b(public testing|test server|pts|experimental|pre-game editor|resource archiver|modkit|dev kit|dedicated server)\b", title, re.I):
             continue
         valid.append((rec, cat))
         valid_ns.add(ns)
