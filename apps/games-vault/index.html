@@ -39,6 +39,22 @@
       --scroll-thumb: rgba(24, 52, 82, 0.20);
       --scroll-hover: rgba(24, 52, 82, 0.36);
 
+      /* High-contrast platform/store colors (Daylight) */
+      --store-steam: #1D4ED8;
+      --store-epic-pc: #4338CA;
+      --store-epic-mob: #0F766E;
+      --store-ms: #0284C7;
+      --store-gplay: #0D9488;
+      --store-ubi: #2563EB;
+      --store-stove: #EA580C;
+      --store-itch: #E11D48;
+      --store-galaxy: #3B82F6;
+      --store-gog: #6D28D9;
+      --store-indiegala: #DC2626;
+      --store-quest: #0369A1;
+      --store-appstore: #334155;
+      --store-web: #475569;
+
       /* High-contrast status tokens */
       --st-not-played: #D97706;
       --st-not-completed: #0284C7;
@@ -91,6 +107,22 @@
       --specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
       --scroll-thumb: rgba(255, 255, 255, 0.16);
       --scroll-hover: rgba(255, 255, 255, 0.30);
+
+      /* High-contrast platform/store colors (Midnight — vivid on dark tracks) */
+      --store-steam: #3B82F6;
+      --store-epic-pc: #818CF8;
+      --store-epic-mob: #14B8A6;
+      --store-ms: #38BDF8;
+      --store-gplay: #2DD4BF;
+      --store-ubi: #60A5FA;
+      --store-stove: #FB923C;
+      --store-itch: #FB7185;
+      --store-galaxy: #60A5FA;
+      --store-gog: #A78BFA;
+      --store-indiegala: #F87171;
+      --store-quest: #38BDF8;
+      --store-appstore: #94A3B8;
+      --store-web: #94A3B8;
 
       --st-not-played: #F59E0B;
       --st-not-completed: #38BDF8;
@@ -1005,7 +1037,7 @@
     .bar-name { font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 6px; }
     .bar-num { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
     .bar-num small { font-weight: 600; color: var(--ink-muted); margin-right: 6px; }
-    .bar-track { height: 6px; border-radius: 99px; background: var(--ice); overflow: hidden; }
+    .bar-track { height: 7px; border-radius: 99px; background: var(--ice); overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
 
     .top-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 7px; }
@@ -1421,20 +1453,20 @@
   <script>
     (() => {
       const STORE_COLORS = {
-        "Steam": { bg: "#1B2838", fg: "#FFFFFF", tag: "ST" },
-        "Epic Games|PC": { bg: "#1E293B", fg: "#FFFFFF", tag: "EP" },
-        "Epic Games|Mobile": { bg: "#0F766E", fg: "#FFFFFF", tag: "EM" },
-        "Microsoft Store": { bg: "#0067B8", fg: "#FFFFFF", tag: "MS" },
-        "Google Play": { bg: "#0D9488", fg: "#FFFFFF", tag: "GP" },
-        "Ubisoft Connect": { bg: "#0070FF", fg: "#FFFFFF", tag: "UB" },
-        "Stove": { bg: "#EA580C", fg: "#FFFFFF", tag: "SV" },
-        "itch.io": { bg: "#E11D48", fg: "#FFFFFF", tag: "IT" },
-        "Galaxy Store": { bg: "#2563EB", fg: "#FFFFFF", tag: "GX" },
-        "GOG": { bg: "#6D28D9", fg: "#FFFFFF", tag: "GG" },
-        "Indiegala": { bg: "#B91C1C", fg: "#FFFFFF", tag: "IG" },
-        "Meta Quest": { bg: "#0284C7", fg: "#FFFFFF", tag: "MQ" },
-        "App Store": { bg: "#334155", fg: "#FFFFFF", tag: "AS" },
-        "Web": { bg: "#475569", fg: "#FFFFFF", tag: "WB" },
+        "Steam": { bg: "var(--store-steam)", fg: "#FFFFFF", tag: "ST" },
+        "Epic Games|PC": { bg: "var(--store-epic-pc)", fg: "#FFFFFF", tag: "EP" },
+        "Epic Games|Mobile": { bg: "var(--store-epic-mob)", fg: "#FFFFFF", tag: "EM" },
+        "Microsoft Store": { bg: "var(--store-ms)", fg: "#FFFFFF", tag: "MS" },
+        "Google Play": { bg: "var(--store-gplay)", fg: "#FFFFFF", tag: "GP" },
+        "Ubisoft Connect": { bg: "var(--store-ubi)", fg: "#FFFFFF", tag: "UB" },
+        "Stove": { bg: "var(--store-stove)", fg: "#FFFFFF", tag: "SV" },
+        "itch.io": { bg: "var(--store-itch)", fg: "#FFFFFF", tag: "IT" },
+        "Galaxy Store": { bg: "var(--store-galaxy)", fg: "#FFFFFF", tag: "GX" },
+        "GOG": { bg: "var(--store-gog)", fg: "#FFFFFF", tag: "GG" },
+        "Indiegala": { bg: "var(--store-indiegala)", fg: "#FFFFFF", tag: "IG" },
+        "Meta Quest": { bg: "var(--store-quest)", fg: "#FFFFFF", tag: "MQ" },
+        "App Store": { bg: "var(--store-appstore)", fg: "#FFFFFF", tag: "AS" },
+        "Web": { bg: "var(--store-web)", fg: "#FFFFFF", tag: "WB" },
       };
 
       const STATUS_COLORS = {
