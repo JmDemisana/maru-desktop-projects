@@ -1404,6 +1404,10 @@
           </div>
           <div class="own-box" id="ownRows"></div>
         </div>
+        <div class="field" id="fDlcListWrap" hidden>
+          <label class="label">Owned DLCs & In-App Purchases</label>
+          <div class="own-box" id="fDlcList" style="max-height:170px;overflow-y:auto;gap:4px;"></div>
+        </div>
         <div class="field">
           <label class="label">Notes</label>
           <textarea class="textarea" id="fNotes" placeholder="Optional personal notes…"></textarea>
@@ -2059,8 +2063,8 @@
               const c = storeStyle(o.store, o.category);
               return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
             }).join("");
-            const pText = v.priceState === "f2p" ? "Free to Play" : v.priceState === "unpriced" ? "Unpriced" : fmtPhp(v.worthPhp);
-            const subSpend = v.dlcPhp > 0 ? `+DLC ${fmtPhp(v.dlcPhp)}` : "";
+            const pText = (v.priceState === "f2p" && !(v.dlcPhp > 0)) ? "Free to Play" : (v.priceState === "unpriced" && !(v.dlcPhp > 0)) ? "Unpriced" : fmtPhp(v.worthPhp);
+            const subSpend = v.dlcPhp > 0 ? (v.priceState === "f2p" ? `F2P · DLC/In-App` : `+DLC ${fmtPhp(v.dlcPhp)}`) : "";
             const metaLine = devPubText(g);
             return `
               <div class="list-row" data-gid="${esc(g.id)}">
@@ -2091,8 +2095,8 @@
             }).join("");
             let pClass = "card-price-tag";
             let pText = fmtPhp(v.worthPhp);
-            if (v.priceState === "f2p") { pClass += " is-f2p"; pText = "F2P"; }
-            else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
+            if (v.priceState === "f2p" && !(v.dlcPhp > 0)) { pClass += " is-f2p"; pText = "F2P"; }
+            else if (v.priceState === "unpriced" && !(v.dlcPhp > 0)) { pClass += " is-unpriced"; pText = "Unpriced"; }
 
             return `
               <article class="poster-card" data-gid="${esc(g.id)}">
@@ -2123,8 +2127,9 @@
             }).join("");
             let pClass = "tile-price";
             let pText = fmtPhp(v.worthPhp);
-            if (v.priceState === "f2p") { pClass += " is-f2p"; pText = "F2P"; }
-            else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
+            if (v.priceState === "f2p" && !(v.dlcPhp > 0)) { pClass += " is-f2p"; pText = "F2P"; }
+            else if (v.priceState === "unpriced" && !(v.dlcPhp > 0)) { pClass += " is-unpriced"; pText = "Unpriced"; }
+            const f2pBadge = (v.priceState === "f2p" && v.dlcPhp > 0) ? `<span class="plat-pill" style="background:var(--f2p-bg);color:var(--f2p-fg);">F2P</span>` : "";
             const dlcBadge = v.dlcPhp > 0 ? `<span class="plat-pill" style="background:var(--accent-soft);color:var(--accent);">+DLC</span>` : "";
 
             const dp = devPubText(g);
@@ -2143,7 +2148,7 @@
                     ${dp ? `<div class="tile-sub" title="${esc(dp)}">${esc(dp)}</div>` : ""}
                   </div>
                   <div class="tile-bottom">
-                    <div class="pill-row">${pills}${dlcBadge}</div>
+                    <div class="pill-row">${pills}${f2pBadge}${dlcBadge}</div>
                     <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                   </div>
                 </div>
@@ -2289,6 +2294,17 @@
           $("fDlc").value = g.dlcSpendPhp ?? "";
           $("fNotes").value = g.notes || "";
           state.drawerOwns = (g.ownerships || []).map((o) => ({ ...o }));
+          const dlcs = Array.isArray(g.dlcItems) ? g.dlcItems : [];
+          $("fDlcListWrap").hidden = !dlcs.length;
+          $("fDlcList").innerHTML = dlcs.map((x) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                <span class="plat-pill" style="background:var(--accent-soft);color:var(--accent);margin-right:4px;">${esc(x.kind || "DLC")}</span>
+                ${esc(x.name)}
+              </span>
+              <b style="flex-shrink:0;font-variant-numeric:tabular-nums;">${x.pricePhp > 0 ? fmtPhp(x.pricePhp) : "Free"}</b>
+            </div>
+          `).join("");
         } else {
           $("fTitle").value = "";
           $("fCover").value = "";
@@ -2300,6 +2316,8 @@
           $("fRetail").value = "";
           $("fDlc").value = "";
           $("fNotes").value = "";
+          $("fDlcListWrap").hidden = true;
+          $("fDlcList").innerHTML = "";
           state.drawerOwns = [{ store: "Steam", category: "PC", retailPricePhp: null }];
         }
         if (!state.drawerOwns.length) state.drawerOwns = [{ store: "Steam", category: "PC", retailPricePhp: null }];

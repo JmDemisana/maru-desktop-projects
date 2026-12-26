@@ -569,6 +569,8 @@ class VaultHandler(BaseHTTPRequestHandler):
         elif "retailPricePhp" in body and len(target.get("ownerships") or []) == 1:
             target["ownerships"][0]["retailPricePhp"] = target.get("retailPricePhp")
             target["ownerships"][0]["isFreeToPlay"] = False
+        if "dlcSpendPhp" in body and len(target.get("ownerships") or []) == 1:
+            target["ownerships"][0]["dlcSpendPhp"] = target.get("dlcSpendPhp") or 0.0
 
         target["updatedAt"] = now_iso()
         save_library(games)
