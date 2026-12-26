@@ -1046,18 +1046,18 @@
 
     .dash-cols {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
       gap: 10px;
     }
     .dash-card {
       background: var(--acrylic);
       border: 1px solid var(--hairline);
       border-radius: 9px;
-      padding: 14px 16px;
+      padding: 12px 15px;
       box-shadow: var(--shadow), var(--specular);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .dash-card-head {
       display: flex;
@@ -1071,11 +1071,17 @@
       font-weight: 700;
       color: var(--ink);
     }
-    .bar-list { display: flex; flex-direction: column; gap: 8px; }
+    .bar-list { display: flex; flex-direction: column; gap: 5px; }
+    .plat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 16px;
+    }
     .bar-item {
       cursor: pointer;
-      padding: 5px 7px;
+      padding: 4px 7px;
       border-radius: 6px;
+      min-width: 0;
       transition: background 0.12s ease;
     }
     .bar-item:hover { background: var(--ice-soft); }
@@ -1110,16 +1116,24 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
-    .bar-num small { font-weight: 600; color: var(--ink-muted); margin-right: 6px; }
+    .bar-num small { font-weight: 600; color: var(--ink-muted); margin-right: 5px; }
     .sub-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px 18px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px 14px;
     }
-    @media (max-width: 1180px) {
+    .sub-grid .bar-head { font-size: 12px; gap: 6px; }
+    @media (max-width: 1440px) {
+      .sub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 1240px) {
+      .plat-grid { grid-template-columns: 1fr; }
+      .sub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 960px) {
       .sub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    @media (max-width: 760px) {
+    @media (max-width: 680px) {
       .sub-grid { grid-template-columns: 1fr; }
     }
     .bar-track { height: 7px; border-radius: 99px; background: var(--ice); overflow: hidden; }
@@ -1920,14 +1934,15 @@
           ? s.byStore.map((st) => {
               const c = storeStyle(st.store, st.category);
               const pct = Math.max(3, Math.round((st.worthPhp / maxStoreWorth) * 100));
+              const lbl = storeLabel(st.store, st.category);
               return `
-                <div class="bar-item" data-jump-store="${esc(st.key)}">
+                <div class="bar-item" data-jump-store="${esc(st.key)}" title="${esc(lbl)} · ${plural(st.count, "game")} · ${fmtPhp(st.worthPhp)}">
                   <div class="bar-head">
                     <span class="bar-name">
                       ${renderStoreChip(st.store, st.category, "sm")}
-                      ${esc(storeLabel(st.store, st.category))}
+                      <span class="bar-name-txt">${esc(lbl)}</span>
                     </span>
-                    <span class="bar-num"><small>${plural(st.count, "game")}</small>${fmtPhp(st.worthPhp)}</span>
+                    <span class="bar-num"><small>${st.count}</small>${fmtPhp(st.worthPhp)}</span>
                   </div>
                   <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${c.bg};"></div></div>
                 </div>
@@ -2034,7 +2049,7 @@
               <div class="dash-card-head">
                 <div class="dash-card-title">By Platform</div>
               </div>
-              <div class="bar-list">${storeBars}</div>
+              <div class="plat-grid">${storeBars}</div>
             </div>
             <div class="dash-card">
               <div class="dash-card-head">
