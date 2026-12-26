@@ -1,0 +1,99 @@
+name: Games Vault Rotator
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/games-vault/native/**"
+      - ".github/workflows/games-vault-rotator.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: games-vault-rotator
+  cancel-in-progress: false
+
+jobs:
+  windows-rotator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Resolve Rotator version
+        shell: pwsh
+        run: |
+          $cargo = Get-Content "apps/games-vault/native/Cargo.toml" -Raw
+          if ($cargo -match 'version\s*=\s*"([^"]+)"') { $baseVer = $matches[1] } else { $baseVer = "1.0.0" }
+          $rotatorVer = "$baseVer-rotator.$env:GITHUB_RUN_NUMBER"
+          "GV_BASE_VERSION=$baseVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GV_ROTATOR_VERSION=$rotatorVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "Building Games Vault $rotatorVer"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/games-vault/native -> target"
+
+      - name: Build GamesVault.exe (release)
+        working-directory: apps/games-vault/native
+        run: cargo build --release
+
+      - name: Stage Rotator assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = "apps/games-vault/native/target/release/GamesVault.exe"
+          if (-not (Test-Path $exe)) { throw "Missing GamesVault.exe" }
+          Copy-Item $exe "out/GamesVault.exe"
+          $exeHash = (Get-FileHash "out/GamesVault.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  GamesVault.exe" | Set-Content -Path "out/SHA256SUMS.txt" -Encoding utf8
+          $meta = [ordered]@{
+            version = $env:GV_ROTATOR_VERSION
+            baseVersion = $env:GV_BASE_VERSION
+            runNumber = [int]$env:GITHUB_RUN_NUMBER
+            commit = $env:GITHUB_SHA
+            sha256 = $exeHash
+            exeSize = (Get-Item "out/GamesVault.exe").Length
+          }
+          $meta | ConvertTo-Json -Depth 4 | Set-Content -Path "out/update.json" -Encoding utf8
+
+      - name: Upload Rotator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: games-vault-rotator-${{ env.GV_ROTATOR_VERSION }}
+          path: out/*
+          if-no-files-found: error
+
+      - name: Publish rolling Rotator prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: games-vault-rotator
+          target_commitish: ${{ github.sha }}
+          name: Games Vault (${{ env.GV_ROTATOR_VERSION }})
+          draft: false
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            out/GamesVault.exe
+            out/SHA256SUMS.txt
+            out/update.json
+          body: |
+            Rolling Windows build for **Games Vault** (`${{ env.GV_ROTATOR_VERSION }}`).
+
+            Lightweight native WebView2 host (`tao` + `wry`) for the consolidated local Games Vault database.
+
+      - name: Point rolling tag at published commit
+        shell: bash
+        run: git push origin "+HEAD:refs/tags/games-vault-rotator"

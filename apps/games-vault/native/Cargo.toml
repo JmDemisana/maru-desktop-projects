@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "games_vault"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "GamesVault"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.33"
+wry = "0.51"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
