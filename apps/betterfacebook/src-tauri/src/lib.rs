@@ -2565,7 +2565,7 @@ async fn run_channel_install(app: AppHandle, channel: UpdateChannel) -> Result<S
                 return Ok("opened_browser".to_string());
             }
 
-            let allow_switch = channel == UpdateChannel::Rotator;
+            let allow_switch = channel == UpdateChannel::Rotator || updater::is_current_rotator_build();
             let app_progress = app.clone();
             let installer_path =
                 updater::download_and_verify_installer(&info, allow_switch, move |pct, _, _| {

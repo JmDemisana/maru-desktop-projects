@@ -355,12 +355,19 @@ pub async fn fetch_update_info(channel: UpdateChannel) -> Result<UpdateCheckResu
         .map_err(|e| format!("Invalid update metadata: {e}"))?;
     let latest_version = meta.version.trim().to_string();
     let latest_label = format_display_label(&latest_version, &meta.display_label);
-    let has_update = is_newer_version(
-        &latest_version,
-        meta.version_code,
-        CURRENT_VERSION,
-        current_version_code(),
-    );
+    let current_code = current_version_code();
+    let on_rotator = is_current_rotator_build();
+    let has_update = match channel {
+        UpdateChannel::Stable => {
+            is_newer_version(&latest_version, meta.version_code, CURRENT_VERSION, current_code)
+                || (on_rotator
+                    && meta.version_code >= current_code
+                    && !latest_version.eq_ignore_ascii_case(CURRENT_VERSION))
+        }
+        UpdateChannel::Rotator => {
+            is_newer_version(&latest_version, meta.version_code, CURRENT_VERSION, current_code)
+        }
+    };
     let fallback_tag = match channel {
         UpdateChannel::Rotator => "betterfacebook-rotator".to_string(),
         UpdateChannel::Stable => {

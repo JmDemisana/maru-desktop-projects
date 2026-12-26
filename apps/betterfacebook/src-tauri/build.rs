@@ -1,6 +1,5 @@
 const RELEASE_EPOCH_BASE: u64 = 10_000_000;
 const RELEASE_STRIDE: u64 = 10_000;
-const MAX_ROTATOR_SEQ: u64 = 9_999;
 
 fn derive_from_version(ver: &str, fallback_rel: u64) -> (String, u64) {
     let trimmed = ver.trim();
@@ -11,11 +10,8 @@ fn derive_from_version(ver: &str, fallback_rel: u64) -> (String, u64) {
         }
     }
     if let Some((rel_s, seq_s)) = trimmed.split_once("-rotator.") {
-        if let (Ok(rel), Ok(seq)) = (rel_s.trim().parse::<u64>(), seq_s.trim().parse::<u64>()) {
-            let clamped_seq = seq.clamp(1, MAX_ROTATOR_SEQ);
-            let code = RELEASE_EPOCH_BASE
-                .saturating_add(rel.saturating_mul(RELEASE_STRIDE))
-                .saturating_add(clamped_seq);
+        if let (Ok(rel), Ok(_seq)) = (rel_s.trim().parse::<u64>(), seq_s.trim().parse::<u64>()) {
+            let code = RELEASE_EPOCH_BASE.saturating_add(rel.saturating_mul(RELEASE_STRIDE));
             return (format!("Rotator {rel}-{seq_s}"), code);
         }
     }
