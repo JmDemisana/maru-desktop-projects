@@ -57,6 +57,7 @@ STATUS_OPTIONS = [
     "Completed",
     "Live/Sandbox",
     "EOS",
+    "Non-game",
 ]
 
 
