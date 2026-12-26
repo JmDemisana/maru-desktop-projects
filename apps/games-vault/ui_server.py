@@ -175,6 +175,14 @@ def compute_game_valuation(game: dict[str, Any], worth_mode: str = "unique") -> 
 
     categories = sorted({o.get("category", "PC") for o in ownerships if o.get("category")})
     playtime_mins = sum(int(o.get("playtimeMinutes") or 0) for o in ownerships)
+    store_worth: dict[str, float] = {}
+    for o in ownerships:
+        skey = f"{o.get('store') or 'Other PC'}|{o.get('category') or 'PC'}"
+        cr = safe_float(o.get("retailPricePhp"))
+        if cr is None and not o.get("isFreeToPlay"):
+            cr = retail_unique
+        cd = safe_float(o.get("dlcSpendPhp")) or 0.0
+        store_worth[skey] = round(store_worth.get(skey, 0.0) + (cr or 0.0) + cd, 2)
 
     return {
         "retailPhp": eff_retail,
@@ -185,6 +193,7 @@ def compute_game_valuation(game: dict[str, Any], worth_mode: str = "unique") -> 
         "priceState": price_state,
         "categories": categories,
         "playtimeMinutes": playtime_mins,
+        "storeWorth": store_worth,
     }
 
 
@@ -337,27 +346,35 @@ def sanitize_ownerships(raw_list: Any) -> list[dict[str, Any]]:
 
 
 class VaultHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    protocol_version = "HTTP/1.0"
 
     def log_message(self, format: str, *args: Any) -> None:
         return
 
     def send_json(self, code: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def send_bytes(self, code: int, body: bytes, ctype: str) -> None:
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def read_json_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or "0")
@@ -425,7 +442,16 @@ class VaultHandler(BaseHTTPRequestHandler):
             wm = body.get("worthMode")
             if wm in ("unique", "copies"):
                 prefs = save_prefs(wm)
-                self.send_json(200, {"ok": True, "prefs": prefs})
+                games = load_library()
+                enriched = [{**g, "_val": compute_game_valuation(g, wm)} for g in games]
+                mtime = LIBRARY_PATH.stat().st_mtime if LIBRARY_PATH.is_file() else 0.0
+                self.send_json(200, {
+                    "ok": True,
+                    "prefs": prefs,
+                    "stats": compute_stats(games, wm),
+                    "games": enriched,
+                    "libraryMtime": mtime,
+                })
             else:
                 self.send_json(400, {"error": "Invalid worthMode"})
             return
@@ -439,7 +465,14 @@ class VaultHandler(BaseHTTPRequestHandler):
             if not owns:
                 self.send_json(400, {"error": "Select at least one platform."})
                 return
-            retail_val = safe_float(body.get("retailPricePhp"))
+            is_f2p = bool(body.get("isFreeToPlay"))
+            retail_val = 0.0 if is_f2p else safe_float(body.get("retailPricePhp"))
+            if is_f2p:
+                for o in owns:
+                    o["isFreeToPlay"] = True
+                    o["retailPricePhp"] = 0.0
+            elif len(owns) == 1 and retail_val is not None and owns[0].get("retailPricePhp") is None:
+                owns[0]["retailPricePhp"] = retail_val
             ts = now_iso()
             ry = str(body.get("releaseYear") or "").strip()
             new_game = {
@@ -452,7 +485,7 @@ class VaultHandler(BaseHTTPRequestHandler):
                 "releaseYear": int(ry) if ry.isdigit() else None,
                 "retailPricePhp": retail_val,
                 "dlcSpendPhp": safe_float(body.get("dlcSpendPhp")) or 0.0,
-                "isFreeToPlay": bool(body.get("isFreeToPlay")),
+                "isFreeToPlay": is_f2p,
                 "priceSource": str(body.get("priceSource") or "manual"),
                 "priceManual": retail_val is not None,
                 "notes": str(body.get("notes") or "").strip(),
@@ -463,7 +496,14 @@ class VaultHandler(BaseHTTPRequestHandler):
             games = load_library()
             games.append(new_game)
             save_library(games)
-            self.send_json(200, {"ok": True, "game": new_game})
+            wm = load_prefs()["worthMode"]
+            mtime = LIBRARY_PATH.stat().st_mtime if LIBRARY_PATH.is_file() else 0.0
+            self.send_json(200, {
+                "ok": True,
+                "game": {**new_game, "_val": compute_game_valuation(new_game, wm)},
+                "stats": compute_stats(games, wm),
+                "libraryMtime": mtime,
+            })
             return
 
         if path == "/api/import":
@@ -521,10 +561,25 @@ class VaultHandler(BaseHTTPRequestHandler):
             owns = sanitize_ownerships(body.get("ownerships"))
             if owns:
                 target["ownerships"] = owns
+        if target.get("isFreeToPlay"):
+            target["retailPricePhp"] = 0.0
+            for o in target.get("ownerships") or []:
+                o["isFreeToPlay"] = True
+                o["retailPricePhp"] = 0.0
+        elif "retailPricePhp" in body and len(target.get("ownerships") or []) == 1:
+            target["ownerships"][0]["retailPricePhp"] = target.get("retailPricePhp")
+            target["ownerships"][0]["isFreeToPlay"] = False
 
         target["updatedAt"] = now_iso()
         save_library(games)
-        self.send_json(200, {"ok": True, "game": target})
+        wm = load_prefs()["worthMode"]
+        mtime = LIBRARY_PATH.stat().st_mtime if LIBRARY_PATH.is_file() else 0.0
+        self.send_json(200, {
+            "ok": True,
+            "game": {**target, "_val": compute_game_valuation(target, wm)},
+            "stats": compute_stats(games, wm),
+            "libraryMtime": mtime,
+        })
 
     def do_DELETE(self) -> None:
         path = urllib.parse.urlsplit(self.path).path
@@ -538,7 +593,13 @@ class VaultHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Game not found."})
             return
         save_library(new_games)
-        self.send_json(200, {"ok": True})
+        wm = load_prefs()["worthMode"]
+        mtime = LIBRARY_PATH.stat().st_mtime if LIBRARY_PATH.is_file() else 0.0
+        self.send_json(200, {
+            "ok": True,
+            "stats": compute_stats(new_games, wm),
+            "libraryMtime": mtime,
+        })
 
 
 def _shutdown_server() -> None:
@@ -572,6 +633,8 @@ def main() -> None:
             port = int(sys.argv[i + 1])
 
     server = ThreadingHTTPServer(("127.0.0.1", port), VaultHandler)
+    server.daemon_threads = True
+    server.allow_reuse_address = True
     SERVER_REF = server
     actual_port = server.server_address[1]
 

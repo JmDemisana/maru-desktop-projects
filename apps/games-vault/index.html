@@ -614,11 +614,11 @@
     }
     .card-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(282px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
       gap: 7px;
     }
     .card-grid.poster-mode {
-      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
       gap: 8px;
     }
     .card-grid.list-mode {
@@ -728,7 +728,21 @@
       justify-content: space-between;
       gap: 6px;
       margin-top: auto;
+      min-width: 0;
     }
+    .tile-bottom .pill-row {
+      flex: 1;
+      min-width: 0;
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    .poster-foot {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: auto;
+    }
+    .poster-foot .status-inline { width: 100%; max-width: none; }
 
     /* Full-Bleed Portrait Poster Card (Posters mode) */
     .poster-card {
@@ -828,6 +842,7 @@
     }
     .status-inline {
       height: 22px;
+      max-width: 112px;
       background-color: var(--input-bg);
       background-image: var(--chevron-url);
       background-repeat: no-repeat;
@@ -842,6 +857,7 @@
       -webkit-appearance: none;
       outline: none;
       flex-shrink: 0;
+      text-overflow: ellipsis;
     }
     .status-inline option { background: var(--popover-bg); color: var(--ink); }
 
@@ -1443,6 +1459,7 @@
         layout: localStorage.getItem("gv_layout") || "grid",
         editingId: null,
         drawerOwns: [],
+        mutating: false,
       };
 
       const $ = (id) => document.getElementById(id);
@@ -1471,7 +1488,12 @@
           img.src = img.src.replace("library_600x900_2x.jpg", "header.jpg");
           return;
         }
-        img.style.display = "none";
+        const mono = document.createElement("div");
+        if (img.classList.contains("tile-cover")) mono.className = "tile-cover-mono";
+        else if (img.classList.contains("list-thumb")) mono.className = "list-thumb-mono";
+        else mono.className = "card-media-mono";
+        mono.textContent = initials(img.alt || "G");
+        img.replaceWith(mono);
       }
       window.__gvImgFb = imgFallback;
 
@@ -1509,9 +1531,11 @@
       }
       applyTheme(localStorage.getItem("gv_theme") || "light");
 
-      // Fetch state
+      // Fetch state (preserving scroll position!)
       async function loadState(silent = false) {
         if (!silent) $("btnReload").classList.add("spinning");
+        const libScroll = $("libraryPane").scrollTop;
+        const dashScroll = $("dashboardPane").scrollTop;
         try {
           const res = await fetch("/api/state", { cache: "no-store" });
           const data = await res.json();
@@ -1520,6 +1544,8 @@
           state.games = Array.isArray(data.games) ? data.games : [];
           state.libraryMtime = data.libraryMtime || 0;
           renderAll();
+          $("libraryPane").scrollTop = libScroll;
+          $("dashboardPane").scrollTop = dashScroll;
         } catch (err) {
           showToast("Failed to load database", true);
         } finally {
@@ -1527,18 +1553,18 @@
         }
       }
 
-      // Auto-watch external DB changes
+      // Auto-watch external DB changes (never interrupt user mutations or open drawers)
       setInterval(async () => {
-        if (document.hidden || !$("drawerOverlay").hidden) return;
+        if (document.hidden || state.mutating || !$("drawerOverlay").hidden) return;
         try {
           const res = await fetch("/api/mtime", { cache: "no-store" });
           const d = await res.json();
-          if (d.libraryMtime && d.libraryMtime !== state.libraryMtime) {
+          if (d.libraryMtime && state.libraryMtime && Math.abs(d.libraryMtime - state.libraryMtime) > 0.001) {
             await loadState(true);
             showToast("Database refreshed");
           }
         } catch {}
-      }, 4000);
+      }, 5000);
 
       function getFilteredGames() {
         const q = state.search.trim().toLowerCase();
@@ -1687,15 +1713,18 @@
               state.view = "library";
               state.device = val.slice(4);
               state.storeKey = "";
+              state.statusFilter = "";
             } else if (val.startsWith("store:")) {
               state.view = "library";
               state.storeKey = val.slice(6);
               state.device = "all";
+              state.statusFilter = "";
             } else if (val.startsWith("status:")) {
               state.view = "library";
               const st = val.slice(7);
               state.statusFilter = state.statusFilter === st ? "" : st;
             }
+            $("libraryPane").scrollTop = 0;
             renderAll();
           });
         });
@@ -1841,13 +1870,24 @@
             state.view = "library";
             state.storeKey = el.getAttribute("data-jump-store");
             state.device = "all";
+            state.statusFilter = "";
+            state.priceFilter = "all";
+            state.search = "";
+            $("searchInput").value = "";
+            $("libraryPane").scrollTop = 0;
             renderAll();
           });
         });
         pane.querySelectorAll("[data-jump-status]").forEach((el) => {
           el.addEventListener("click", () => {
             state.view = "library";
+            state.device = "all";
+            state.storeKey = "";
             state.statusFilter = el.getAttribute("data-jump-status");
+            state.priceFilter = "all";
+            state.search = "";
+            $("searchInput").value = "";
+            $("libraryPane").scrollTop = 0;
             renderAll();
           });
         });
@@ -1856,9 +1896,15 @@
         });
       }
 
-      function renderLibrary() {
-        const list = getFilteredGames();
-        const filteredWorth = list.reduce((sum, g) => sum + ((g._val && g._val.worthPhp) || 0), 0);
+      function computeFilteredWorth(list) {
+        if (state.storeKey) {
+          return list.reduce((sum, g) => sum + ((g._val && g._val.storeWorth && g._val.storeWorth[state.storeKey]) || 0), 0);
+        }
+        return list.reduce((sum, g) => sum + ((g._val && g._val.worthPhp) || 0), 0);
+      }
+
+      function renderLibraryHeaderAndStrip(list) {
+        const filteredWorth = computeFilteredWorth(list);
 
         let title = "All Games";
         if (state.storeKey) {
@@ -1873,7 +1919,6 @@
         $("stageWorthPill").hidden = false;
         $("stageWorthPill").textContent = `${plural(list.length, "game")} · ${fmtPhp(filteredWorth)}`;
 
-        // Sync ribbon buttons
         $("priceRibbon").querySelectorAll(".rbtn").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-price") === state.priceFilter);
         });
@@ -1882,7 +1927,6 @@
         $("btnList").classList.toggle("active", state.layout === "list");
         $("searchClear").classList.toggle("show", !!state.search);
 
-        // Progress strip over current filtered subset (excluding status filter so user can toggle statuses)
         const baseCounts = {};
         for (const g of list) {
           const st = g.status || "Not Played";
@@ -1917,7 +1961,6 @@
           });
         });
 
-        // Breadcrumbs
         const crumbs = [];
         if (state.device !== "all") crumbs.push({ label: `Device: ${state.device}`, clear: () => { state.device = "all"; } });
         if (state.storeKey) {
@@ -1953,6 +1996,11 @@
 
         const statusKindsPresent = Object.keys(baseCounts).length;
         $("progressStrip").hidden = statusKindsPresent <= 1 && crumbs.length === 0;
+      }
+
+      function renderLibrary() {
+        const list = getFilteredGames();
+        renderLibraryHeaderAndStrip(list);
 
         // Render Compact Tiles, Full-Bleed Posters, or Dense List
         const grid = $("cardGrid");
@@ -2025,7 +2073,7 @@
                 <div class="poster-body">
                   <div class="card-title" title="${esc(g.title)}">${esc(g.title)}</div>
                   ${devPubText(g) ? `<div class="card-meta" title="${esc(devPubText(g))}">${esc(devPubText(g))}</div>` : ""}
-                  <div class="tile-bottom">
+                  <div class="poster-foot">
                     <div class="pill-row">${pills}</div>
                     <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                   </div>
@@ -2074,27 +2122,46 @@
 
         grid.querySelectorAll("[data-gid]").forEach((el) => {
           el.addEventListener("click", (e) => {
-            if (e.target.closest("select")) return;
+            if (e.target.closest("select, option")) return;
             openDrawer(el.getAttribute("data-gid"));
           });
         });
 
         grid.querySelectorAll("[data-quick-status]").forEach((sel) => {
+          sel.addEventListener("mousedown", (e) => e.stopPropagation());
+          sel.addEventListener("click", (e) => e.stopPropagation());
           sel.addEventListener("change", async (e) => {
             e.stopPropagation();
             const gid = sel.getAttribute("data-quick-status");
             const newStatus = sel.value;
+            const prev = state.games.find((x) => x.id === gid)?.status || "Not Played";
+            state.mutating = true;
             try {
               const res = await fetch(`/api/games/${encodeURIComponent(gid)}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ status: newStatus }),
               });
-              if (!res.ok) throw new Error();
-              await loadState(true);
-              showToast(`Status updated to ${newStatus}`);
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Update failed");
+              if (data.libraryMtime) state.libraryMtime = data.libraryMtime;
+              if (data.stats) state.stats = data.stats;
+              if (data.game) {
+                const idx = state.games.findIndex((x) => x.id === gid);
+                if (idx >= 0) state.games[idx] = data.game;
+              }
+              renderSidebar();
+              if (state.statusFilter && state.statusFilter !== newStatus) {
+                const cardEl = sel.closest("[data-gid]");
+                if (cardEl) cardEl.remove();
+              }
+              renderLibraryHeaderAndStrip(getFilteredGames());
+              showToast(`Status: ${newStatus}`);
             } catch {
+              sel.value = prev;
               showToast("Failed to update status", true);
+            } finally {
+              state.mutating = false;
             }
           });
         });
@@ -2228,6 +2295,7 @@
           notes: $("fNotes").value.trim(),
           ownerships: state.drawerOwns,
         };
+        state.mutating = true;
         try {
           const url = state.editingId ? `/api/games/${encodeURIComponent(state.editingId)}` : "/api/games";
           const method = state.editingId ? "PUT" : "POST";
@@ -2238,11 +2306,22 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Save failed");
+          if (data.libraryMtime) state.libraryMtime = data.libraryMtime;
+          if (data.stats) state.stats = data.stats;
+          if (data.game) {
+            const idx = state.games.findIndex((x) => x.id === data.game.id);
+            if (idx >= 0) state.games[idx] = data.game;
+            else state.games.push(data.game);
+          }
+          const libScroll = $("libraryPane").scrollTop;
           closeDrawer();
-          await loadState(true);
+          renderAll();
+          $("libraryPane").scrollTop = libScroll;
           showToast(state.editingId ? `Saved "${title}"` : `Added "${title}"`);
         } catch (err) {
           showToast(err.message || "Failed to save", true);
+        } finally {
+          state.mutating = false;
         }
       }
 
@@ -2250,14 +2329,23 @@
         if (!state.editingId) return;
         const title = $("fTitle").value.trim() || "this game";
         if (!confirm(`Delete "${title}" from Games Vault?`)) return;
+        state.mutating = true;
         try {
           const res = await fetch(`/api/games/${encodeURIComponent(state.editingId)}`, { method: "DELETE" });
+          const data = await res.json();
           if (!res.ok) throw new Error("Delete failed");
+          if (data.libraryMtime) state.libraryMtime = data.libraryMtime;
+          if (data.stats) state.stats = data.stats;
+          state.games = state.games.filter((x) => x.id !== state.editingId);
+          const libScroll = $("libraryPane").scrollTop;
           closeDrawer();
-          await loadState(true);
+          renderAll();
+          $("libraryPane").scrollTop = libScroll;
           showToast(`Deleted "${title}"`);
         } catch {
           showToast("Delete failed", true);
+        } finally {
+          state.mutating = false;
         }
       }
 
@@ -2315,14 +2403,23 @@
       });
 
       async function setWorthMode(mode) {
+        state.mutating = true;
         try {
-          await fetch("/api/prefs", {
+          const res = await fetch("/api/prefs", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ worthMode: mode }),
           });
-          await loadState(true);
+          const data = await res.json();
+          if (res.ok && data.prefs) {
+            state.prefs = data.prefs;
+            state.stats = data.stats || state.stats;
+            state.games = data.games || state.games;
+            if (data.libraryMtime) state.libraryMtime = data.libraryMtime;
+            renderAll();
+          }
         } catch {}
+        finally { state.mutating = false; }
       }
       $("modeUnique").addEventListener("click", () => setWorthMode("unique"));
       $("modeCopies").addEventListener("click", () => setWorthMode("copies"));
