@@ -55,7 +55,7 @@ jobs:
             throw "Invalid BETTERFACEBOOK_RELEASE value: '$curRelRaw'"
           }
           $curRel = [int]$curRelRaw
-          $nextRel = $curRel + 1
+          $targetRel = $curRel
           $seq = 1
 
           $prevPath = Join-Path $env:RUNNER_TEMP "prev-rotator-update.json"
@@ -67,7 +67,7 @@ jobs:
             if ($LASTEXITCODE -eq 0 -and (Test-Path $prevPath)) {
               $prevJson = Get-Content $prevPath -Raw | ConvertFrom-Json
               $prevVer = [string]$prevJson.version
-              if ($prevVer -match "^$nextRel-rotator\.([0-9]+)$") {
+              if ($prevVer -match "^$targetRel-rotator\.([0-9]+)$") {
                 $seq = [int]$Matches[1] + 1
               }
             } elseif (($dlOutput -join "`n") -match 'no assets|not found|404') {
@@ -81,21 +81,20 @@ jobs:
             throw "Failed to inspect betterfacebook-rotator release: $($releaseCheck -join "`n")"
           }
 
-          if ($seq -ge 9999) {
-            throw "Rotator sequence $seq reached maximum (9998) for Release $nextRel; bump BETTERFACEBOOK_RELEASE."
+          if ($seq -ge 10000) {
+            throw "Rotator sequence $seq reached maximum (9999) for Release $targetRel; bump BETTERFACEBOOK_RELEASE."
           }
 
           $seqPad = "{0:D2}" -f $seq
-          $rotatorVer = "$nextRel-rotator.$seqPad"
-          $rotatorLabel = "Rotator $nextRel-$seqPad"
-          $verCode = 10000000 + ($nextRel * 10000) + $seq
-          $tauriMajor = [Math]::Max(0, $nextRel - 1)
-          $tauriVer = "$tauriMajor.99.$seq"
+          $rotatorVer = "$targetRel-rotator.$seqPad"
+          $rotatorLabel = "Rotator $targetRel-$seqPad"
+          $verCode = 10000000 + ($targetRel * 10000) + $seq
+          $tauriVer = "$targetRel.0.$seq"
 
           $overridePath = Join-Path $env:RUNNER_TEMP "tauri-rotator-override.json"
           @{ version = $tauriVer } | ConvertTo-Json -Compress | Set-Content -Path $overridePath -Encoding utf8
 
-          "BF_TARGET_RELEASE=$nextRel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BF_TARGET_RELEASE=$targetRel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_ROTATOR_VERSION=$rotatorVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_ROTATOR_LABEL=$rotatorLabel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BF_VERSION_CODE=$verCode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8

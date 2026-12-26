@@ -97,9 +97,9 @@ fn current_version_code() -> u64 {
     CURRENT_VERSION_CODE_STR.parse::<u64>().unwrap_or(0)
 }
 
-/// Canonical version tuple:
-/// - Release N (stable): `(1, N, 1, 0)`
-/// - Rotator N-MM (testing): `(1, N, 0, MM)`
+/// Canonical version tuple (Global Option 1: Release N -> Rotator N-MM -> Release N+1):
+/// - Release N (stable): `(1, N, 0, 0)`
+/// - Rotator N-MM (testing): `(1, N, 1, MM)`
 /// - Legacy SemVer X.Y.Z: `(0, X, Y, Z)` (strictly older than epoch 1)
 fn parse_release_version(raw: &str) -> Option<(u8, u64, u64, u64)> {
     let trimmed = raw.trim();
@@ -107,7 +107,7 @@ fn parse_release_version(raw: &str) -> Option<(u8, u64, u64, u64)> {
         return None;
     }
 
-    // "Release 6" or "r6" or "6"
+    // "Release 7" or "r7" or "7"
     let release_candidate = trimmed
         .strip_prefix("Release ")
         .or_else(|| trimmed.strip_prefix("release "))
@@ -117,10 +117,10 @@ fn parse_release_version(raw: &str) -> Option<(u8, u64, u64, u64)> {
         .trim();
     if !release_candidate.is_empty() && release_candidate.bytes().all(|b| b.is_ascii_digit()) {
         let rel = release_candidate.parse::<u64>().ok()?;
-        return Some((1, rel, 1, 0));
+        return Some((1, rel, 0, 0));
     }
 
-    // "Rotator 6-01"
+    // "Rotator 7-01"
     if let Some(rest) = trimmed
         .strip_prefix("Rotator ")
         .or_else(|| trimmed.strip_prefix("rotator "))
@@ -128,16 +128,16 @@ fn parse_release_version(raw: &str) -> Option<(u8, u64, u64, u64)> {
         if let Some((rel_s, seq_s)) = rest.trim().split_once('-') {
             let rel = rel_s.trim().parse::<u64>().ok()?;
             let seq = seq_s.trim().parse::<u64>().ok()?;
-            return Some((1, rel, 0, seq));
+            return Some((1, rel, 1, seq));
         }
     }
 
-    // "6-rotator.01"
+    // "7-rotator.01"
     if let Some((rel_s, seq_s)) = trimmed.split_once("-rotator.") {
         if !rel_s.contains('.') {
             let rel = rel_s.trim().parse::<u64>().ok()?;
             let seq = seq_s.trim().parse::<u64>().ok()?;
-            return Some((1, rel, 0, seq));
+            return Some((1, rel, 1, seq));
         }
     }
 

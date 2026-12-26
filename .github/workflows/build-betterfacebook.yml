@@ -57,7 +57,7 @@ jobs:
             $display = "Release $relNum"
             $exeName = "BetterFacebook-r$relNum-x64-setup.exe"
             $msiName = "BetterFacebook-r$relNum-x64.msi"
-            $verCode = 10000000 + ($relNum * 10000) + 9999
+            $verCode = 10000000 + ($relNum * 10000)
             $tauriVer = "$relNum.0.0"
           } elseif ($tag -match '^betterfacebook[-/]v([0-9]+\.[0-9]+\.[0-9]+)$') {
             $ver = $Matches[1]

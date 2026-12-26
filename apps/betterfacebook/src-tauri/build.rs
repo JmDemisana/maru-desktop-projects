@@ -1,29 +1,25 @@
 const RELEASE_EPOCH_BASE: u64 = 10_000_000;
 const RELEASE_STRIDE: u64 = 10_000;
-const STABLE_OFFSET: u64 = 9_999;
+const MAX_ROTATOR_SEQ: u64 = 9_999;
 
 fn derive_from_version(ver: &str, fallback_rel: u64) -> (String, u64) {
     let trimmed = ver.trim();
     if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit()) {
         if let Ok(rel) = trimmed.parse::<u64>() {
-            let code = RELEASE_EPOCH_BASE
-                .saturating_add(rel.saturating_mul(RELEASE_STRIDE))
-                .saturating_add(STABLE_OFFSET);
+            let code = RELEASE_EPOCH_BASE.saturating_add(rel.saturating_mul(RELEASE_STRIDE));
             return (format!("Release {rel}"), code);
         }
     }
     if let Some((rel_s, seq_s)) = trimmed.split_once("-rotator.") {
         if let (Ok(rel), Ok(seq)) = (rel_s.trim().parse::<u64>(), seq_s.trim().parse::<u64>()) {
-            let clamped_seq = seq.min(STABLE_OFFSET.saturating_sub(1));
+            let clamped_seq = seq.clamp(1, MAX_ROTATOR_SEQ);
             let code = RELEASE_EPOCH_BASE
                 .saturating_add(rel.saturating_mul(RELEASE_STRIDE))
                 .saturating_add(clamped_seq);
             return (format!("Rotator {rel}-{seq_s}"), code);
         }
     }
-    let code = RELEASE_EPOCH_BASE
-        .saturating_add(fallback_rel.saturating_mul(RELEASE_STRIDE))
-        .saturating_add(STABLE_OFFSET);
+    let code = RELEASE_EPOCH_BASE.saturating_add(fallback_rel.saturating_mul(RELEASE_STRIDE));
     (format!("Release {fallback_rel}"), code)
 }
 
