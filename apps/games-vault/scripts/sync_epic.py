@@ -399,7 +399,7 @@ def main() -> None:
             target = {
                 "id": str(uuid.uuid4()),
                 "title": title,
-                "status": "Never Played",
+                "status": "Not Played",
                 "coverUrl": cover,
                 "developer": cat.get("developer") or "",
                 "releaseYear": rel_year,

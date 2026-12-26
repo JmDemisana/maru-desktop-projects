@@ -40,14 +40,10 @@
       --scroll-hover: rgba(24, 52, 82, 0.36);
 
       /* High-contrast status tokens */
-      --st-continuous: #0F766E;
-      --st-playing: #0284C7;
-      --st-completed: #2563EB;
-      --st-completed-vn: #7C3AED;
-      --st-never: #D97706;
-      --st-opened: #475569;
-      --st-dropped: #DC2626;
-      --st-eos: #991B1B;
+      --st-not-played: #D97706;
+      --st-not-completed: #0284C7;
+      --st-completed: #4F46E5;
+      --st-live: #0F766E;
 
       /* High-contrast worth & store pills */
       --worth-bg: #0F1D33;
@@ -96,14 +92,10 @@
       --scroll-thumb: rgba(255, 255, 255, 0.16);
       --scroll-hover: rgba(255, 255, 255, 0.30);
 
-      --st-continuous: #14B8A6;
-      --st-playing: #38BDF8;
-      --st-completed: #60A5FA;
-      --st-completed-vn: #A78BFA;
-      --st-never: #F59E0B;
-      --st-opened: #94A3B8;
-      --st-dropped: #F87171;
-      --st-eos: #FB7185;
+      --st-not-played: #F59E0B;
+      --st-not-completed: #38BDF8;
+      --st-completed: #818CF8;
+      --st-live: #14B8A6;
 
       --worth-bg: #0D9488;
       --worth-fg: #FFFFFF;
@@ -1352,14 +1344,10 @@
       };
 
       const STATUS_COLORS = {
-        "Continuous": "var(--st-continuous)",
-        "Playing": "var(--st-playing)",
+        "Not Played": "var(--st-not-played)",
+        "Not Completed": "var(--st-not-completed)",
         "Completed": "var(--st-completed)",
-        "Completed VN": "var(--st-completed-vn)",
-        "Never Played": "var(--st-never)",
-        "Opened": "var(--st-opened)",
-        "No Longer Play": "var(--st-dropped)",
-        "Ended Service": "var(--st-eos)",
+        "Live": "var(--st-live)",
       };
 
       const state = {
@@ -1470,7 +1458,7 @@
             if (!owns.some((o) => o.store === stName && o.category === stCat)) return false;
           }
 
-          if (state.statusFilter && (g.status || "Never Played") !== state.statusFilter) return false;
+          if (state.statusFilter && (g.status || "Not Played") !== state.statusFilter) return false;
           if (state.priceFilter !== "all" && v.priceState !== state.priceFilter) return false;
 
           if (q) {
@@ -1784,7 +1772,7 @@
         // Progress strip over current filtered subset (excluding status filter so user can toggle statuses)
         const baseCounts = {};
         for (const g of list) {
-          const st = g.status || "Never Played";
+          const st = g.status || "Not Played";
           if (!baseCounts[st]) baseCounts[st] = { count: 0, worth: 0 };
           baseCounts[st].count += 1;
           baseCounts[st].worth += (g._val && g._val.worthPhp) || 0;
@@ -1888,7 +1876,7 @@
                 </div>
                 <div class="pill-row" style="margin:0;">${pills}</div>
                 <div class="list-status-col">
-                  <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Never Played")}</select>
+                  <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                 </div>
                 <div class="list-price">
                   ${pText}
@@ -1934,7 +1922,7 @@
                 </div>
                 <div class="card-foot">
                   <span class="spend-note">${esc(footNote)}</span>
-                  <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Never Played")}</select>
+                  <select class="status-inline" data-quick-status="${esc(g.id)}">${statusOptsHtml(g.status || "Not Played")}</select>
                 </div>
               </article>
             `;
@@ -2052,7 +2040,7 @@
           $("fCover").value = g.coverUrl || "";
           $("fDev").value = g.developer || "";
           $("fYear").value = g.releaseYear || "";
-          $("fStatus").value = g.status || "Never Played";
+          $("fStatus").value = g.status || "Not Played";
           $("fF2p").checked = !!g.isFreeToPlay;
           $("fRetail").value = g.retailPricePhp ?? "";
           $("fPaid").value = g.paidPricePhp ?? "";
@@ -2064,7 +2052,7 @@
           $("fCover").value = "";
           $("fDev").value = "";
           $("fYear").value = "";
-          $("fStatus").value = "Never Played";
+          $("fStatus").value = "Not Played";
           $("fF2p").checked = false;
           $("fRetail").value = "";
           $("fPaid").value = "";

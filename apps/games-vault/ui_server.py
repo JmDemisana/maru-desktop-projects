@@ -52,14 +52,10 @@ MOBILE_STORES = [
 ]
 
 STATUS_OPTIONS = [
-    "Continuous",
-    "Playing",
+    "Not Played",
+    "Not Completed",
     "Completed",
-    "Completed VN",
-    "Never Played",
-    "Opened",
-    "No Longer Play",
-    "Ended Service",
+    "Live",
 ]
 
 
@@ -281,7 +277,7 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
             elif cat == "Mobile":
                 mobile_worth += copy_retail + copy_dlc
 
-        st = g.get("status") or "Never Played"
+        st = g.get("status") or "Not Played"
         sb = by_status.setdefault(st, {"status": st, "count": 0, "worthPhp": 0.0})
         sb["count"] += 1
         sb["worthPhp"] += val["worthPhp"]
@@ -471,7 +467,7 @@ class VaultHandler(BaseHTTPRequestHandler):
             new_game = {
                 "id": str(uuid.uuid4()),
                 "title": title,
-                "status": str(body.get("status") or "Never Played"),
+                "status": str(body.get("status") or "Not Played"),
                 "coverUrl": str(body.get("coverUrl") or "").strip(),
                 "developer": str(body.get("developer") or "").strip(),
                 "releaseYear": int(ry) if ry.isdigit() else None,
