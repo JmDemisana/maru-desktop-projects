@@ -1257,14 +1257,10 @@
             </label>
           </div>
         </div>
-        <div class="field-row-3">
+        <div class="field-row">
           <div class="field">
             <label class="label">Retail Worth (₱)</label>
             <input class="input" id="fRetail" type="number" min="0" step="0.01" placeholder="0.00" />
-          </div>
-          <div class="field">
-            <label class="label">Paid (₱)</label>
-            <input class="input" id="fPaid" type="number" min="0" step="0.01" placeholder="0.00" />
           </div>
           <div class="field">
             <label class="label">DLC / In-App (₱)</label>
@@ -1611,8 +1607,8 @@
 
       function renderDashboard() {
         const s = state.stats || {
-          totalGames: 0, totalWorthPhp: 0, totalRetailPhp: 0, totalSpentPhp: 0,
-          totalDlcPhp: 0, totalSavedPhp: 0, pricedCount: 0, unpricedCount: 0, f2pCount: 0,
+          totalGames: 0, totalWorthPhp: 0, totalRetailPhp: 0,
+          totalDlcPhp: 0, pricedCount: 0, unpricedCount: 0, f2pCount: 0,
           pcCount: 0, mobileCount: 0, crossCount: 0, pcWorthPhp: 0, mobileWorthPhp: 0,
           byStore: [], byStatus: [], topValuable: [],
         };
@@ -1690,14 +1686,14 @@
               <div class="kpi-sub">Retail ${fmtPhp(s.totalRetailPhp)} + DLC ${fmtPhp(s.totalDlcPhp)}</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">PC vs Mobile Worth</div>
-              <div class="kpi-val">${fmtPhpShort(s.pcWorthPhp)} <span style="font-size:14px;color:var(--ink-muted);">/ ${fmtPhpShort(s.mobileWorthPhp)}</span></div>
-              <div class="kpi-sub">PC: ${s.pcCount} games · Mobile: ${s.mobileCount} games</div>
+              <div class="kpi-label">PC Library Worth</div>
+              <div class="kpi-val">${fmtPhp(s.pcWorthPhp)}</div>
+              <div class="kpi-sub">${s.pcCount} PC games owned</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">Actually Spent</div>
-              <div class="kpi-val">${fmtPhp(s.totalSpentPhp)}</div>
-              <div class="kpi-sub">Saved ${fmtPhp(s.totalSavedPhp)} from freebies & deals</div>
+              <div class="kpi-label">Mobile Library Worth</div>
+              <div class="kpi-val">${fmtPhp(s.mobileWorthPhp)}</div>
+              <div class="kpi-sub">${s.mobileCount} Mobile games · ${s.crossCount} cross platform</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">Catalog Coverage</div>
@@ -1874,7 +1870,7 @@
               return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
             }).join("");
             const pText = v.priceState === "f2p" ? "Free to Play" : v.priceState === "unpriced" ? "Unpriced" : fmtPhp(v.worthPhp);
-            const subSpend = v.dlcPhp > 0 ? `+DLC ${fmtPhp(v.dlcPhp)}` : (v.paidPhp === 0 && v.worthPhp > 0 ? "Freebie" : "");
+            const subSpend = v.dlcPhp > 0 ? `+DLC ${fmtPhp(v.dlcPhp)}` : "";
             return `
               <div class="list-row" data-gid="${esc(g.id)}">
                 ${g.coverUrl
@@ -1907,14 +1903,7 @@
             if (v.priceState === "f2p") { pClass += " is-f2p"; pText = "Free to Play"; }
             else if (v.priceState === "unpriced") { pClass += " is-unpriced"; pText = "Unpriced"; }
 
-            let footNote = "";
-            if (v.priceState === "priced") {
-              if (v.paidPhp === 0 && v.dlcPhp === 0) footNote = "Claimed free";
-              else if (v.dlcPhp > 0) footNote = `Paid ${fmtPhp(v.paidPhp)} · DLC ${fmtPhp(v.dlcPhp)}`;
-              else if (v.paidPhp > 0) footNote = `Paid ${fmtPhp(v.paidPhp)}`;
-            } else if (v.dlcPhp > 0) {
-              footNote = `In-app ${fmtPhp(v.dlcPhp)}`;
-            }
+            const footNote = v.dlcPhp > 0 ? `DLC ${fmtPhp(v.dlcPhp)}` : "";
 
             return `
               <article class="card" data-gid="${esc(g.id)}">
@@ -2053,7 +2042,6 @@
           $("fStatus").value = g.status || "Not Played";
           $("fF2p").checked = !!g.isFreeToPlay;
           $("fRetail").value = g.retailPricePhp ?? "";
-          $("fPaid").value = g.paidPricePhp ?? "";
           $("fDlc").value = g.dlcSpendPhp ?? "";
           $("fNotes").value = g.notes || "";
           state.drawerOwns = (g.ownerships || []).map((o) => ({ ...o }));
@@ -2065,7 +2053,6 @@
           $("fStatus").value = "Not Played";
           $("fF2p").checked = false;
           $("fRetail").value = "";
-          $("fPaid").value = "";
           $("fDlc").value = "";
           $("fNotes").value = "";
           state.drawerOwns = [{ store: "Steam", category: "PC", retailPricePhp: null }];
@@ -2090,7 +2077,6 @@
           status: $("fStatus").value,
           isFreeToPlay: $("fF2p").checked,
           retailPricePhp: $("fRetail").value === "" ? null : Number($("fRetail").value),
-          paidPricePhp: $("fPaid").value === "" ? null : Number($("fPaid").value),
           dlcSpendPhp: $("fDlc").value === "" ? 0 : Number($("fDlc").value),
           notes: $("fNotes").value.trim(),
           ownerships: state.drawerOwns,

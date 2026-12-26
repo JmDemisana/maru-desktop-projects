@@ -158,17 +158,12 @@ def compute_game_valuation(game: dict[str, Any], worth_mode: str = "unique") -> 
         else:
             retail_copies = retail_unique
 
-    own_paid_sum = sum(safe_float(o.get("paidPricePhp")) or 0.0 for o in ownerships)
     own_dlc_sum = sum(safe_float(o.get("dlcSpendPhp")) or 0.0 for o in ownerships)
-    paid = safe_float(game.get("paidPricePhp"))
     dlc = safe_float(game.get("dlcSpendPhp"))
-    eff_paid = round(paid if paid is not None else own_paid_sum, 2)
     eff_dlc = round(dlc if dlc is not None else own_dlc_sum, 2)
 
     eff_retail = retail_copies if worth_mode == "copies" else retail_unique
     eff_worth = round(eff_retail + eff_dlc, 2)
-    eff_spent = round(eff_paid + eff_dlc, 2)
-    saved = round(max(0.0, eff_worth - eff_spent), 2)
 
     all_f2p = bool(ownerships) and all(bool(o.get("isFreeToPlay")) for o in ownerships)
     if is_f2p or all_f2p:
@@ -185,11 +180,8 @@ def compute_game_valuation(game: dict[str, Any], worth_mode: str = "unique") -> 
         "retailPhp": eff_retail,
         "retailUniquePhp": retail_unique,
         "retailCopiesPhp": retail_copies,
-        "paidPhp": eff_paid,
         "dlcPhp": eff_dlc,
         "worthPhp": eff_worth,
-        "spentPhp": eff_spent,
-        "savedPhp": saved,
         "priceState": price_state,
         "categories": categories,
         "playtimeMinutes": playtime_mins,
@@ -199,9 +191,7 @@ def compute_game_valuation(game: dict[str, Any], worth_mode: str = "unique") -> 
 def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> dict[str, Any]:
     total_worth = 0.0
     total_retail = 0.0
-    total_spent = 0.0
     total_dlc = 0.0
-    total_saved = 0.0
     priced_count = 0
     unpriced_count = 0
     f2p_count = 0
@@ -220,9 +210,7 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
         val = compute_game_valuation(g, worth_mode)
         total_worth += val["worthPhp"]
         total_retail += val["retailPhp"]
-        total_spent += val["spentPhp"]
         total_dlc += val["dlcPhp"]
-        total_saved += val["savedPhp"]
 
         if val["priceState"] == "priced":
             priced_count += 1
@@ -255,7 +243,6 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
                     "count": 0,
                     "pricedCount": 0,
                     "worthPhp": 0.0,
-                    "spentPhp": 0.0,
                 },
             )
             if skey not in seen_store_keys:
@@ -266,11 +253,9 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
                 copy_retail = val["retailUniquePhp"]
             copy_retail = copy_retail or 0.0
             copy_dlc = safe_float(o.get("dlcSpendPhp")) or 0.0
-            copy_paid = safe_float(o.get("paidPricePhp")) or 0.0
             if copy_retail > 0:
                 bucket["pricedCount"] += 1
             bucket["worthPhp"] += copy_retail + copy_dlc
-            bucket["spentPhp"] += copy_paid + copy_dlc
 
             if cat == "PC":
                 pc_worth += copy_retail + copy_dlc
@@ -290,7 +275,6 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
                 "worthPhp": val["worthPhp"],
                 "retailPhp": val["retailPhp"],
                 "dlcPhp": val["dlcPhp"],
-                "spentPhp": val["spentPhp"],
                 "status": st,
                 "ownerships": [
                     {"store": o.get("store"), "category": o.get("category")}
@@ -300,10 +284,7 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
 
     ranked.sort(key=lambda x: (-x["worthPhp"], x["title"].lower()))
     store_list = sorted(
-        (
-            {**b, "worthPhp": round(b["worthPhp"], 2), "spentPhp": round(b["spentPhp"], 2)}
-            for b in by_store.values()
-        ),
+        ({**b, "worthPhp": round(b["worthPhp"], 2)} for b in by_store.values()),
         key=lambda x: (-x["worthPhp"], -x["count"], x["label"]),
     )
     status_list = [
@@ -320,9 +301,7 @@ def compute_stats(games: list[dict[str, Any]], worth_mode: str = "unique") -> di
         "totalGames": len(games),
         "totalWorthPhp": round(total_worth, 2),
         "totalRetailPhp": round(total_retail, 2),
-        "totalSpentPhp": round(total_spent, 2),
         "totalDlcPhp": round(total_dlc, 2),
-        "totalSavedPhp": round(total_saved, 2),
         "pricedCount": priced_count,
         "unpricedCount": unpriced_count,
         "f2pCount": f2p_count,
@@ -350,7 +329,6 @@ def sanitize_ownerships(raw_list: Any) -> list[dict[str, Any]]:
             "externalId": str(o.get("externalId") or ""),
             "acquiredAt": o.get("acquiredAt"),
             "retailPricePhp": safe_float(o.get("retailPricePhp")),
-            "paidPricePhp": safe_float(o.get("paidPricePhp")),
             "dlcSpendPhp": safe_float(o.get("dlcSpendPhp")) or 0.0,
             "isFreeToPlay": bool(o.get("isFreeToPlay")),
             "playtimeMinutes": int(o.get("playtimeMinutes") or 0),
@@ -472,7 +450,6 @@ class VaultHandler(BaseHTTPRequestHandler):
                 "developer": str(body.get("developer") or "").strip(),
                 "releaseYear": int(ry) if ry.isdigit() else None,
                 "retailPricePhp": retail_val,
-                "paidPricePhp": safe_float(body.get("paidPricePhp")),
                 "dlcSpendPhp": safe_float(body.get("dlcSpendPhp")) or 0.0,
                 "isFreeToPlay": bool(body.get("isFreeToPlay")),
                 "priceSource": str(body.get("priceSource") or "manual"),
@@ -535,8 +512,6 @@ class VaultHandler(BaseHTTPRequestHandler):
             rv = safe_float(body.get("retailPricePhp"))
             target["retailPricePhp"] = rv
             target["priceManual"] = rv is not None
-        if "paidPricePhp" in body:
-            target["paidPricePhp"] = safe_float(body.get("paidPricePhp"))
         if "dlcSpendPhp" in body:
             target["dlcSpendPhp"] = safe_float(body.get("dlcSpendPhp")) or 0.0
         if "isFreeToPlay" in body:
