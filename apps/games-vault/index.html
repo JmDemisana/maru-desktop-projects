@@ -1387,6 +1387,16 @@
         if (store === "Epic Games") return cat === "Mobile" ? "Epic Mobile" : "Epic PC";
         return store;
       }
+      function imgFallback(img) {
+        if (!img.dataset.fb && img.src.includes("library_600x900_2x.jpg")) {
+          img.dataset.fb = "1";
+          img.src = img.src.replace("library_600x900_2x.jpg", "header.jpg");
+          return;
+        }
+        img.style.display = "none";
+      }
+      window.__gvImgFb = imgFallback;
+
       function initials(title) {
         const words = String(title || "G").trim().split(/\s+/).filter(Boolean);
         return (words.length >= 2 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
@@ -1659,7 +1669,7 @@
                 <div class="top-item" data-edit-id="${esc(g.id)}">
                   <div class="top-rank">#${idx + 1}</div>
                   ${g.coverUrl
-                    ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="this.style.display='none'" />`
+                    ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="window.__gvImgFb(this)" />`
                     : `<div class="list-thumb-mono">${esc(initials(g.title))}</div>`}
                   <div style="min-width:0;flex:1;">
                     <div class="card-title" style="font-size:13.5px;-webkit-line-clamp:1;">${esc(g.title)}</div>
@@ -1868,7 +1878,7 @@
             return `
               <div class="list-row" data-gid="${esc(g.id)}">
                 ${g.coverUrl
-                  ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="this.style.display='none'" />`
+                  ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="window.__gvImgFb(this)" />`
                   : `<div class="list-thumb-mono">${esc(initials(g.title))}</div>`}
                 <div style="min-width:0;">
                   <div class="card-title" style="font-size:13.5px;-webkit-line-clamp:1;">${esc(g.title)}</div>
@@ -1910,8 +1920,8 @@
               <article class="card" data-gid="${esc(g.id)}">
                 <div class="card-media">
                   ${g.coverUrl
-                    ? `<img class="card-media-blur" src="${esc(g.coverUrl)}" loading="lazy" alt="" onerror="this.style.display='none'" />
-                       <img class="card-media-img" src="${esc(g.coverUrl)}" loading="lazy" alt="${esc(g.title)}" onerror="this.style.display='none'" />`
+                    ? `<img class="card-media-blur" src="${esc(g.coverUrl)}" loading="lazy" alt="" onerror="window.__gvImgFb(this)" />
+                       <img class="card-media-img" src="${esc(g.coverUrl)}" loading="lazy" alt="${esc(g.title)}" onerror="window.__gvImgFb(this)" />`
                     : `<div class="card-media-mono">${esc(initials(g.title))}</div>`}
                   <div class="${pClass}">${pText}</div>
                 </div>
