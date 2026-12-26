@@ -904,7 +904,7 @@
     }
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 10px;
     }
     .kpi-card {
@@ -992,7 +992,7 @@
     .bar-track { height: 6px; border-radius: 99px; background: var(--ice); overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
 
-    .top-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 8px; }
+    .top-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 7px; }
     .top-item {
       background: var(--card-bg);
       border: 1px solid var(--hairline);
@@ -1180,7 +1180,7 @@
     .toast.err { background: #B91C1C; }
 
     @media (max-width: 1080px) {
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .dash-cols { grid-template-columns: 1fr; }
     }
     @media (max-width: 820px) {
@@ -1247,12 +1247,6 @@
 
         <div class="top-row-2" id="filterBar">
           <div class="filter-left">
-            <div class="ribbon-grp" id="deviceRibbon">
-              <button class="rbtn active" data-dev="all">All</button>
-              <button class="rbtn" data-dev="PC">PC</button>
-              <button class="rbtn" data-dev="Mobile">Mobile</button>
-              <button class="rbtn" data-dev="Cross">PC + Mobile</button>
-            </div>
             <div class="ribbon-grp" id="priceRibbon">
               <button class="rbtn active" data-price="all">Any Price</button>
               <button class="rbtn" data-price="priced">Paid</button>
@@ -1601,9 +1595,13 @@
         return out;
       }
 
+      function plural(n, word) {
+        return `${n} ${n === 1 ? word : word + "s"}`;
+      }
+
       function renderSidebar() {
         const s = state.stats || { totalGames: 0, totalWorthPhp: 0, pcCount: 0, mobileCount: 0, crossCount: 0, byStore: [], byStatus: [] };
-        $("brandMeta").textContent = `${s.totalGames} games · ${fmtPhpShort(s.totalWorthPhp)}`;
+        $("brandMeta").textContent = plural(s.totalGames, "game");
         $("modeUnique").classList.toggle("active", state.prefs.worthMode === "unique");
         $("modeCopies").classList.toggle("active", state.prefs.worthMode === "copies");
 
@@ -1616,7 +1614,6 @@
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
               <span class="nav-label" style="font-weight:700;">Worth & Breakdown</span>
             </span>
-            <span class="nav-hero-badge">${fmtPhpShort(s.totalWorthPhp)}</span>
           </button>
 
           <div class="rail-sec"><span>Library</span></div>
@@ -1712,8 +1709,8 @@
           byStore: [], byStatus: [], topValuable: [],
         };
 
-        $("stageTitle").textContent = "Library Worth & Breakdown";
-        $("stageWorthPill").textContent = `${fmtPhp(s.totalWorthPhp)} across ${s.totalGames} games`;
+        $("stageTitle").textContent = "Worth & Breakdown";
+        $("stageWorthPill").hidden = true;
 
         const maxStoreWorth = Math.max(1, ...s.byStore.map((x) => x.worthPhp));
         const maxStatusWorth = Math.max(1, ...s.byStatus.map((x) => x.worthPhp));
@@ -1729,7 +1726,7 @@
                       <span class="store-chip-ico" style="width:18px;height:18px;font-size:9px;background:${c.bg};color:${c.fg};">${esc(c.tag)}</span>
                       ${esc(storeLabel(st.store, st.category))}
                     </span>
-                    <span class="bar-num"><small>${st.count} games</small>${fmtPhp(st.worthPhp)}</span>
+                    <span class="bar-num"><small>${plural(st.count, "game")}</small>${fmtPhp(st.worthPhp)}</span>
                   </div>
                   <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${c.bg};"></div></div>
                 </div>
@@ -1746,7 +1743,7 @@
                 <div class="bar-item" data-jump-status="${esc(r.status)}">
                   <div class="bar-head">
                     <span class="bar-name"><span class="dot" style="background:${col};"></span>${esc(r.status)}</span>
-                    <span class="bar-num"><small>${r.count} games</small>${fmtPhp(r.worthPhp)}</span>
+                    <span class="bar-num"><small>${plural(r.count, "game")}</small>${fmtPhp(r.worthPhp)}</span>
                   </div>
                   <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col};"></div></div>
                 </div>
@@ -1754,8 +1751,9 @@
             }).join("")
           : `<div style="color:var(--ink-muted);font-size:12.5px;">No status entries yet.</div>`;
 
-        const topCards = s.topValuable.length
-          ? s.topValuable.map((g, idx) => {
+        const topTen = (s.topValuable || []).slice(0, 10);
+        const topCards = topTen.length
+          ? topTen.map((g, idx) => {
               const pills = (g.ownerships || []).map((o) => {
                 const c = storeStyle(o.store, o.category);
                 return `<span class="plat-pill" style="background:${c.bg};color:${c.fg};">${esc(storeLabel(o.store, o.category))}</span>`;
@@ -1767,8 +1765,8 @@
                     ? `<img class="list-thumb" src="${esc(g.coverUrl)}" loading="lazy" onerror="window.__gvImgFb(this)" />`
                     : `<div class="list-thumb-mono">${esc(initials(g.title))}</div>`}
                   <div style="min-width:0;flex:1;">
-                    <div class="card-title" style="font-size:13.5px;-webkit-line-clamp:1;">${esc(g.title)}</div>
-                    <div class="pill-row" style="margin-top:4px;">${pills}</div>
+                    <div class="card-title" style="font-size:13px;-webkit-line-clamp:1;">${esc(g.title)}</div>
+                    <div class="pill-row" style="margin-top:3px;">${pills}</div>
                   </div>
                   <div class="list-price">${fmtPhp(g.worthPhp)}</div>
                 </div>
@@ -1776,43 +1774,41 @@
             }).join("")
           : `<div style="color:var(--ink-muted);font-size:12.5px;">No priced games yet.</div>`;
 
+        const coverageParts = [`${s.pricedCount} priced`];
+        if (s.f2pCount) coverageParts.push(`${s.f2pCount} F2P`);
+        if (s.unpricedCount) coverageParts.push(`${s.unpricedCount} unpriced`);
+        if (s.totalDlcPhp > 0) coverageParts.push(`+${fmtPhp(s.totalDlcPhp)} DLC`);
+
         const pane = $("dashboardPane");
         pane.innerHTML = `
           <div class="kpi-grid">
             <div class="kpi-card hero">
-              <div class="kpi-label">Total Library Worth (${state.prefs.worthMode === "copies" ? "All Copies" : "Unique Games"})</div>
+              <div class="kpi-label">Total Worth (${state.prefs.worthMode === "copies" ? "All Copies" : "Unique Games"})</div>
               <div class="kpi-val">${fmtPhp(s.totalWorthPhp)}</div>
-              <div class="kpi-sub">Retail ${fmtPhp(s.totalRetailPhp)} + DLC ${fmtPhp(s.totalDlcPhp)}</div>
+              <div class="kpi-sub">${coverageParts.join(" · ")}</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">PC Library Worth</div>
+              <div class="kpi-label">PC Worth</div>
               <div class="kpi-val">${fmtPhp(s.pcWorthPhp)}</div>
-              <div class="kpi-sub">${s.pcCount} PC games owned</div>
+              <div class="kpi-sub">${plural(s.pcCount, "game")}</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">Mobile Library Worth</div>
+              <div class="kpi-label">Mobile Worth</div>
               <div class="kpi-val">${fmtPhp(s.mobileWorthPhp)}</div>
-              <div class="kpi-sub">${s.mobileCount} Mobile games · ${s.crossCount} cross platform</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Catalog Coverage</div>
-              <div class="kpi-val">${s.pricedCount} <span style="font-size:14px;color:var(--ink-muted);">/ ${s.totalGames} priced</span></div>
-              <div class="kpi-sub">${s.f2pCount} Free to Play · ${s.unpricedCount} Unpriced</div>
+              <div class="kpi-sub">${plural(s.mobileCount, "game")}${s.crossCount ? ` · ${s.crossCount} also on PC` : ""}</div>
             </div>
           </div>
 
           <div class="dash-cols">
             <div class="dash-card">
               <div class="dash-card-head">
-                <div class="dash-card-title">Worth by Platform & Store</div>
-                <span style="font-size:11px;color:var(--ink-muted);">Click to filter</span>
+                <div class="dash-card-title">By Platform</div>
               </div>
               <div class="bar-list">${storeBars}</div>
             </div>
             <div class="dash-card">
               <div class="dash-card-head">
-                <div class="dash-card-title">Worth by Play Status</div>
-                <span style="font-size:11px;color:var(--ink-muted);">Click to filter</span>
+                <div class="dash-card-title">By Status</div>
               </div>
               <div class="bar-list">${statusBars}</div>
             </div>
@@ -1820,12 +1816,25 @@
 
           <div class="dash-card">
             <div class="dash-card-head">
-              <div class="dash-card-title">Top Most Valuable Games</div>
-              <span style="font-size:11px;color:var(--ink-muted);">Click any game to edit</span>
+              <div class="dash-card-title">Top 10 Most Valuable</div>
+              <button class="crumb-clear" id="btnViewAllWorth">View all →</button>
             </div>
             <div class="top-list">${topCards}</div>
           </div>
         `;
+
+        const viewAllBtn = $("btnViewAllWorth");
+        if (viewAllBtn) {
+          viewAllBtn.addEventListener("click", () => {
+            state.view = "library";
+            state.device = "all";
+            state.storeKey = "";
+            state.statusFilter = "";
+            state.sort = "worth_desc";
+            $("sortSelect").value = "worth_desc";
+            renderAll();
+          });
+        }
 
         pane.querySelectorAll("[data-jump-store]").forEach((el) => {
           el.addEventListener("click", () => {
@@ -1861,12 +1870,10 @@
         if (state.statusFilter) title += ` · ${state.statusFilter}`;
 
         $("stageTitle").textContent = title;
-        $("stageWorthPill").textContent = `${list.length} games · Worth ${fmtPhp(filteredWorth)}`;
+        $("stageWorthPill").hidden = false;
+        $("stageWorthPill").textContent = `${plural(list.length, "game")} · ${fmtPhp(filteredWorth)}`;
 
         // Sync ribbon buttons
-        $("deviceRibbon").querySelectorAll(".rbtn").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-dev") === state.device);
-        });
         $("priceRibbon").querySelectorAll(".rbtn").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-price") === state.priceFilter);
         });
@@ -1943,6 +1950,9 @@
             renderAll();
           });
         }
+
+        const statusKindsPresent = Object.keys(baseCounts).length;
+        $("progressStrip").hidden = statusKindsPresent <= 1 && crumbs.length === 0;
 
         // Render Compact Tiles, Full-Bleed Posters, or Dense List
         const grid = $("cardGrid");
@@ -2252,7 +2262,7 @@
       }
 
       // ===== Event Wiring =====
-      $("btnReload").addEventListener("click", () => loadState(false));
+      $("btnReload").addEventListener("click", () => location.reload());
       $("btnTheme").addEventListener("click", () => {
         applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
       });
@@ -2278,13 +2288,6 @@
         renderLibrary();
       });
 
-      $("deviceRibbon").querySelectorAll(".rbtn").forEach((b) => {
-        b.addEventListener("click", () => {
-          state.device = b.getAttribute("data-dev");
-          state.storeKey = "";
-          renderAll();
-        });
-      });
       $("priceRibbon").querySelectorAll(".rbtn").forEach((b) => {
         b.addEventListener("click", () => {
           state.priceFilter = b.getAttribute("data-price");
