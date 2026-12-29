@@ -29,6 +29,7 @@
     --warn-bg: rgba(245, 158, 11, 0.18);
     --warn-border: rgba(245, 192, 101, 0.58);
     --success: #6FCF97;
+    --success-border: rgba(111, 207, 151, 0.45);
   }
 
   * { box-sizing: border-box; border-radius: 0 !important; }
@@ -45,7 +46,7 @@
 
   .top-accent { height: 3px; background: var(--accent); flex-shrink: 0; }
 
-  /* Single compact ribbon bar */
+  /* Single compact ribbon bar with brand + status */
   .ribbon {
     display: flex; align-items: center; gap: 2px;
     padding: 5px 12px;
@@ -53,6 +54,13 @@
     border-bottom: 1px solid var(--border-soft);
     overflow-x: auto; flex-shrink: 0;
   }
+  .brand {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding-right: 6px; flex-shrink: 0;
+  }
+  .brand img { width: 22px; height: 22px; object-fit: contain; display: block; }
+  .brand-title { font-size: 13.5px; font-weight: 700; color: var(--text-strong); white-space: nowrap; }
+
   .ribbon-btn {
     display: inline-flex; align-items: center; gap: 7px;
     height: 36px; padding: 0 11px;
@@ -66,11 +74,22 @@
   .ribbon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
   .ribbon-btn svg { width: 17px; height: 17px; fill: currentColor; flex-shrink: 0; }
   .ribbon-sep { width: 1px; height: 20px; background: var(--border-soft); margin: 0 6px; flex-shrink: 0; }
-  .ribbon-status { margin-left: auto; padding-left: 10px; display: flex; align-items: center; flex-shrink: 0; }
+  .ribbon-status { margin-left: auto; padding-left: 10px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid rgba(42, 127, 255, 0.28);
+    border-top-color: var(--accent);
+    border-radius: 50% !important;
+    animation: spin 0.75s linear infinite;
+    display: none;
+  }
+  .spinner.show { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .scroll-area { flex: 1; overflow-y: auto; }
   .content {
-    max-width: 920px; width: 100%;
+    max-width: 940px; width: 100%;
     margin: 0 auto;
     padding: 16px 20px 36px;
     display: flex; flex-direction: column; gap: 14px;
@@ -105,8 +124,21 @@
     font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
     color: var(--accent);
   }
+  .section-label.ok { color: var(--success); }
+  .section-label.danger { color: var(--danger); }
   .section-label.faint { color: var(--text-faint); }
-  .section-count { font-size: 11px; color: var(--text-faint); font-weight: 600; }
+
+  .search-wrap { position: relative; flex: 1; display: flex; align-items: center; }
+  .search-wrap .maru-input { padding-right: 34px; }
+  .search-clear {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; border: none; background: transparent;
+    color: var(--text-faint); cursor: pointer; display: none;
+    align-items: center; justify-content: center;
+  }
+  .search-clear:hover { color: var(--text-strong); }
+  .search-clear.show { display: inline-flex; }
+  .search-clear svg { width: 16px; height: 16px; fill: currentColor; }
 
   .maru-input {
     width: 100%; height: 38px; padding: 0 12px;
@@ -147,7 +179,7 @@
     white-space: nowrap;
   }
   .tag.accent { border-color: var(--accent-border); color: #B4D4FF; background: rgba(42, 127, 255, 0.16); }
-  .tag.ok { border-color: rgba(111, 207, 151, 0.45); color: var(--success); }
+  .tag.ok { border-color: var(--success-border); color: var(--success); }
   .tag.danger { border-color: var(--danger-border); color: var(--danger); background: var(--danger-bg); }
   .tag.warn { border-color: var(--warn-border); color: var(--warn); background: var(--warn-bg); }
 
@@ -158,17 +190,21 @@
     transition: border-color 140ms ease;
   }
   .device-card:hover { border-color: var(--border-strong); }
-  .device-card.is-wifi-blocked { border-color: var(--danger-border); background: rgba(45, 24, 27, 0.78); }
+  .device-card.is-self { border-color: var(--accent-border); }
   .device-card.is-net-blocked { border-color: var(--warn-border); }
+  .device-card.is-wifi-blocked { border-color: var(--danger-border); background: rgba(45, 24, 27, 0.78); }
 
   .dev-left { display: flex; align-items: center; gap: 13px; min-width: 0; flex: 1; }
   .dev-icon {
     width: 38px; height: 38px; flex-shrink: 0;
-    background: var(--panel-deep); border: 1px solid var(--border-soft);
+    background: var(--panel-deep); border: 1px solid var(--border-strong);
     display: flex; align-items: center; justify-content: center;
-    color: var(--accent);
+    color: var(--text-strong);
   }
-  .dev-icon.offline { color: var(--text-faint); }
+  .dev-icon.self { color: var(--accent); }
+  .dev-icon.net-off { color: var(--warn); }
+  .dev-icon.wifi-off { color: var(--danger); }
+  .dev-icon.offline { color: var(--text-faint); border-color: var(--border-soft); }
   .dev-icon svg { width: 19px; height: 19px; fill: currentColor; }
 
   .dev-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
@@ -205,7 +241,8 @@
     color: var(--text-muted); cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
-  .edit-icon-btn:hover { border-color: var(--accent-border); color: var(--text-strong); }
+  .edit-icon-btn:hover:not(:disabled) { border-color: var(--accent-border); color: var(--text-strong); }
+  .edit-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .edit-icon-btn svg { width: 16px; height: 16px; fill: currentColor; }
 
   @media (max-width: 780px) {
@@ -222,15 +259,15 @@
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
     display: none; align-items: center; justify-content: center; z-index: 100;
   }
-  .modal { width: 400px; max-width: 92vw; background: var(--panel-solid); border: 1px solid var(--border-strong); }
+  .modal { width: 420px; max-width: 92vw; background: var(--panel-solid); border: 1px solid var(--border-strong); }
   .toast {
     position: fixed; bottom: 16px; right: 18px; z-index: 120;
     background: var(--panel-deep); border: 1px solid var(--accent-border);
     color: var(--text-strong); padding: 10px 15px; font-size: 12.5px; display: none;
-    max-width: 440px;
+    max-width: 460px; cursor: pointer;
   }
   .toast.err { border-color: var(--danger-border); color: var(--danger); }
-  .empty-box { padding: 20px; color: var(--text-muted); font-size: 13px; }
+  .empty-box { padding: 20px; color: var(--text-muted); font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .row { display: flex; align-items: center; gap: 8px; }
 </style>
 </head>
@@ -240,6 +277,13 @@
 
   <!-- Single compact top ribbon -->
   <div class="ribbon">
+    <div class="brand">
+      <img src="icon.png" alt="" onerror="this.style.display='none'">
+      <span class="brand-title">Dito Wireless</span>
+    </div>
+
+    <div class="ribbon-sep"></div>
+
     <button id="tabDevices" class="ribbon-btn active" onclick="switchView('devices')">
       <svg viewBox="0 0 24 24"><path d="M4 6h16v10H4V6zm-2 12h20v2H2v-2z"/></svg>
       Devices
@@ -251,20 +295,25 @@
 
     <div class="ribbon-sep"></div>
 
-    <button class="ribbon-btn" onclick="refreshRouter(true, true)">
+    <button id="btnRefresh" class="ribbon-btn" onclick="refreshRouter(true, false)" disabled>
       <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-      Scan Names
+      Refresh
+    </button>
+    <button id="btnScan" class="ribbon-btn" onclick="refreshRouter(true, true)" disabled>
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      <span id="btnScanLabel">Scan Names</span>
+    </button>
+    <button id="btnRestartWifi" class="ribbon-btn" style="color:var(--danger);" onclick="requestRestartWifi()" disabled>
+      <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+      <span id="btnRestartLabel">Restart WiFi</span>
     </button>
     <button class="ribbon-btn" onclick="openRawAdmin()">
       <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
       DITO Admin
     </button>
-    <button id="btnRestartWifi" class="ribbon-btn" style="color:var(--danger);" onclick="requestRestartWifi()">
-      <svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
-      Restart WiFi
-    </button>
 
     <div class="ribbon-status">
+      <span id="busySpinner" class="spinner" aria-hidden="true"></span>
       <span id="connTag" class="tag">OFFLINE</span>
     </div>
   </div>
@@ -283,20 +332,29 @@
         </div>
 
         <div class="row">
-          <input id="searchInput" class="maru-input" style="flex:1;" placeholder="Search devices..." oninput="renderDevices()">
-          <button class="btn-ghost" style="height:38px;" onclick="openBlockMacModal()">+ Block MAC</button>
+          <div class="search-wrap">
+            <input id="searchInput" class="maru-input" placeholder="Search devices..." oninput="onSearchInput()">
+            <button id="searchClearBtn" class="search-clear" type="button" aria-label="Clear search" onclick="clearSearch()">
+              <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+          <button id="btnBlockMac" class="btn-ghost" style="height:38px;" onclick="openBlockMacModal()" disabled>+ Block MAC</button>
         </div>
 
         <div id="deviceSections" style="display:flex;flex-direction:column;gap:14px;">
-          <div class="glass-card empty-box">Sign in on <strong>Login</strong> to load devices.</div>
+          <div class="glass-card empty-box">
+            <span>Sign in on <strong>Login</strong> to load devices.</span>
+            <button class="btn-primary" onclick="switchView('login')">Open Login</button>
+          </div>
         </div>
       </div>
 
       <!-- VIEW 2: LOGIN -->
       <div id="viewLogin" style="display:none;">
         <div class="glass-card login-card">
-          <div style="padding:14px 16px;">
+          <div style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;">
             <div style="font-size:17px;font-weight:700;">Router Login</div>
+            <span id="loginStatusTag" class="tag" style="display:none;">CONNECTED</span>
           </div>
           <div class="divider"></div>
           <form class="form-pad" onsubmit="doConnect(event)">
@@ -313,7 +371,7 @@
               <label class="field-lbl" for="routerPass">Password</label>
               <div class="row">
                 <input id="routerPass" class="maru-input" type="password" placeholder="Router password" required>
-                <button type="button" class="btn-ghost" style="height:38px;" onclick="togglePass()">Show</button>
+                <button id="togglePassBtn" type="button" class="btn-ghost" style="height:38px;" onclick="togglePass()">Show</button>
               </div>
             </div>
             <label class="row" style="font-size:12.5px;color:var(--text-muted);cursor:pointer;">
@@ -332,16 +390,17 @@
 </div>
 
 <!-- Block MAC Modal -->
-<div id="blockMacModal" class="modal-bg">
+<div id="blockMacModal" class="modal-bg" onclick="if (event.target === this) closeBlockMacModal()">
   <div class="modal">
     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;">
       <div style="font-weight:700;font-size:15px;">Block MAC Address</div>
     </div>
     <div class="divider"></div>
     <div class="form-pad">
+      <div id="blockMacErr" class="err-banner"></div>
       <div>
         <label class="field-lbl" for="manualBlockMac">MAC Address</label>
-        <input id="manualBlockMac" class="maru-input" style="font-family:Consolas,monospace;" placeholder="AA:BB:CC:DD:EE:FF">
+        <input id="manualBlockMac" class="maru-input" style="font-family:Consolas,monospace;" placeholder="AA:BB:CC:DD:EE:FF" oninput="syncBlockMacButtons()">
       </div>
       <div>
         <label class="field-lbl" for="manualBlockLabel">Label (optional)</label>
@@ -349,39 +408,39 @@
       </div>
       <div class="row" style="justify-content:flex-end;">
         <button class="btn-ghost" onclick="closeBlockMacModal()">Cancel</button>
-        <button class="btn-ghost warn" onclick="submitManualInternet()">Block Net</button>
-        <button class="btn-primary" style="background:#B91C1C;" onclick="submitManualWifi()">Block WiFi</button>
+        <button id="btnManualNet" class="btn-ghost warn" onclick="submitManualInternet()" disabled>Block Net</button>
+        <button id="btnManualWifi" class="btn-primary" style="background:#B91C1C;" onclick="submitManualWifi()" disabled>Block WiFi</button>
       </div>
     </div>
   </div>
 </div>
 
 <!-- Rename Modal -->
-<div id="nickModal" class="modal-bg">
+<div id="nickModal" class="modal-bg" onclick="if (event.target === this) closeNickModal()">
   <div class="modal">
     <div style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;">
       <div style="font-weight:700;font-size:15px;">Rename Device</div>
       <span id="nickMac" class="tag"></span>
     </div>
     <div class="divider"></div>
-    <div class="form-pad">
+    <form class="form-pad" onsubmit="event.preventDefault(); saveNickModal();">
       <div>
         <label class="field-lbl" for="nickInput">Nickname</label>
         <input id="nickInput" class="maru-input" placeholder="e.g. Camera 1, House TV">
       </div>
       <div class="row" style="justify-content:space-between;">
-        <button class="btn-ghost" onclick="resetNickModal()">Reset</button>
+        <button type="button" class="btn-ghost" onclick="resetNickModal()">Reset</button>
         <div class="row">
-          <button class="btn-ghost" onclick="closeNickModal()">Cancel</button>
-          <button class="btn-primary" onclick="saveNickModal()">Save</button>
+          <button type="button" class="btn-ghost" onclick="closeNickModal()">Cancel</button>
+          <button id="btnSaveNick" type="submit" class="btn-primary">Save</button>
         </div>
       </div>
-    </div>
+    </form>
   </div>
 </div>
 
 <!-- Confirm Action Modal -->
-<div id="confirmModal" class="modal-bg">
+<div id="confirmModal" class="modal-bg" onclick="if (event.target === this) closeConfirm(false)">
   <div class="modal">
     <div style="padding:14px 16px;">
       <div id="confirmEyebrow" class="section-label" style="color:var(--danger);">Confirm</div>
@@ -398,7 +457,7 @@
   </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" onclick="this.style.display='none'"></div>
 
 <script>
 const invoke = window.__TAURI__.core.invoke;
@@ -419,7 +478,9 @@ let currentView = "devices";
 let activeFilter = "all";
 let autoTimer = null;
 let busy = false;
+let scanningNames = false;
 let rebooting = false;
+let refreshFailCount = 0;
 let nickTargetMac = "";
 let confirmResolve = null;
 
@@ -433,14 +494,15 @@ function showToast(msg, isErr = false) {
   t.className = isErr ? "toast err" : "toast";
   t.style.display = "block";
   clearTimeout(window._tt);
-  window._tt = setTimeout(() => { t.style.display = "none"; }, 3000);
+  window._tt = setTimeout(() => { t.style.display = "none"; }, isErr ? 4500 : 3200);
 }
 
 function fmtUptime(sec) {
   if (!sec || sec <= 0) return "";
-  const h = Math.floor(sec / 3600);
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  if (d > 0) return `${d}d ${h}h`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
 }
@@ -457,6 +519,30 @@ function catIcon(cat) {
   }
 }
 
+function syncControls() {
+  const connected = Boolean(dashboard);
+  const locked = busy || rebooting;
+  document.getElementById("btnRefresh").disabled = !connected || locked;
+  document.getElementById("btnScan").disabled = !connected || locked;
+  document.getElementById("btnRestartWifi").disabled = !connected || rebooting;
+  document.getElementById("btnBlockMac").disabled = !connected || locked;
+  document.getElementById("btnScanLabel").textContent = scanningNames ? "Scanning..." : "Scan Names";
+  document.getElementById("btnRestartLabel").textContent = rebooting ? "Restarting..." : "Restart WiFi";
+  document.getElementById("busySpinner").classList.toggle("show", locked);
+  document.getElementById("loginStatusTag").style.display = connected ? "inline-block" : "none";
+  if (connected) {
+    document.getElementById("loginStatusTag").className = "tag ok";
+  }
+  syncBlockMacButtons();
+}
+
+function setBusyState(isBusy, isScanning = false) {
+  busy = isBusy;
+  scanningNames = isScanning;
+  syncControls();
+  if (dashboard) renderDevices();
+}
+
 function switchView(v) {
   currentView = v;
   document.getElementById("viewDevices").style.display = v === "devices" ? "flex" : "none";
@@ -467,7 +553,21 @@ function switchView(v) {
 
 function togglePass() {
   const i = document.getElementById("routerPass");
-  i.type = i.type === "password" ? "text" : "password";
+  const showing = i.type === "password";
+  i.type = showing ? "text" : "password";
+  document.getElementById("togglePassBtn").textContent = showing ? "Hide" : "Show";
+}
+
+function onSearchInput() {
+  const val = document.getElementById("searchInput").value;
+  document.getElementById("searchClearBtn").classList.toggle("show", val.length > 0);
+  renderDevices();
+}
+
+function clearSearch() {
+  document.getElementById("searchInput").value = "";
+  document.getElementById("searchClearBtn").classList.remove("show");
+  renderDevices();
 }
 
 function setFilter(f) {
@@ -501,57 +601,81 @@ async function doConnect(ev) {
   err.style.display = "none";
   btn.disabled = true;
   btn.textContent = "Connecting...";
+  setBusyState(true, false);
   try {
     dashboard = await invoke("dito_connect", { routerUrl, username, password, remember });
+    refreshFailCount = 0;
+    document.getElementById("routerUrl").value = dashboard.router.routerUrl;
     updateAll();
     switchView("devices");
     showToast("Connected");
   } catch (e) {
     err.textContent = String(e);
     err.style.display = "block";
-    document.getElementById("connTag").textContent = "LOGIN FAILED";
-    document.getElementById("connTag").className = "tag danger";
+    const tag = document.getElementById("connTag");
+    tag.textContent = "LOGIN FAILED";
+    tag.className = "tag danger";
   } finally {
     btn.disabled = false;
     btn.textContent = "Connect";
+    setBusyState(false, false);
   }
 }
 
 async function refreshRouter(manual = false, rescanNames = false) {
-  if (busy) return;
+  if (busy || rebooting) return;
   if (!dashboard) {
     if (manual) switchView("login");
     return;
   }
-  busy = true;
+  if (manual || rescanNames) {
+    setBusyState(true, rescanNames);
+  } else {
+    busy = true;
+  }
   try {
     dashboard = await invoke("dito_refresh", { rescanNames });
+    refreshFailCount = 0;
     updateAll();
     if (manual) showToast(rescanNames ? "Names refreshed" : "Refreshed");
   } catch (e) {
+    refreshFailCount += 1;
+    if (refreshFailCount >= 2 || manual) {
+      const tag = document.getElementById("connTag");
+      tag.textContent = "OFFLINE";
+      tag.className = "tag warn";
+    }
     if (manual) showToast(String(e), true);
   } finally {
-    busy = false;
+    setBusyState(false, false);
   }
 }
 
 function updateAll() {
-  if (!dashboard) return;
+  if (!dashboard) {
+    syncControls();
+    return;
+  }
   const r = dashboard.router;
   const totalCount = dashboard.devices.length;
   const onlineCount = dashboard.devices.filter(d => d.online).length;
-  const wifiCount = r.wifiBlacklist.length;
-  const netCount = r.internetBlacklist.filter(e => e.enabled).length;
+  const wifiCount = r.wifiMode === "deny" ? r.wifiBlacklist.length : 0;
+  const netCount = r.internetMode === "blacklist"
+    ? r.internetBlacklist.filter(e => e.enabled).length
+    : 0;
 
-  const tag = document.getElementById("connTag");
-  tag.textContent = r.routerUrl.replace(/^https?:\/\//, "");
-  tag.className = "tag ok";
+  if (!rebooting) {
+    const tag = document.getElementById("connTag");
+    tag.textContent = r.routerUrl.replace(/^https?:\/\//, "");
+    tag.className = "tag ok";
+  }
 
   document.getElementById("segAll").textContent = `All (${totalCount})`;
   document.getElementById("segOnline").textContent = `Online (${onlineCount})`;
   document.getElementById("segWifi").textContent = `WiFi Blocked (${wifiCount}/${r.wifiMaxSlots})`;
   document.getElementById("segNet").textContent = `Internet Blocked (${netCount}/${r.internetMaxSlots})`;
 
+  syncControls();
   renderDevices();
 }
 
@@ -565,20 +689,21 @@ function renderDevices() {
     if (activeFilter === "wifi" && !d.wifiBlocked) return false;
     if (activeFilter === "internet" && !d.internetBlocked) return false;
     if (q) {
-      const hay = `${d.displayName} ${d.rawHostname} ${d.model} ${d.ip} ${d.mac} ${d.ssid}`.toLowerCase();
+      const hay = `${d.displayName} ${d.customName} ${d.rawHostname} ${d.model} ${d.ip} ${d.mac} ${d.ssid}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
   if (!list.length) {
-    container.innerHTML = '<div class="glass-card empty-box">No devices match.</div>';
+    container.innerHTML = '<div class="glass-card empty-box"><span>No devices match.</span></div>';
     return;
   }
 
   const cameras = list.filter(d => d.category === "camera");
   const onlineOthers = list.filter(d => d.online && d.category !== "camera");
   const offlineBlocked = list.filter(d => !d.online && d.category !== "camera");
+  const dis = (busy || rebooting) ? "disabled" : "";
 
   let html = "";
 
@@ -589,43 +714,47 @@ function renderDevices() {
       <div class="section-head">
         <div class="section-label">Cameras (${cameras.length})</div>
         <div class="row">
-          <button class="btn-ghost ${allWifiBlocked ? "" : "danger"}" style="height:26px;font-size:11px;" onclick="toggleAllCamerasWifi(${!allWifiBlocked})">
+          <button class="btn-ghost ${allWifiBlocked ? "" : "danger"}" style="height:26px;font-size:11px;" ${dis} onclick="toggleAllCamerasWifi(${!allWifiBlocked})">
             ${allWifiBlocked ? "Unblock All WiFi" : "Block All WiFi"}
           </button>
-          <button class="btn-ghost ${allNetBlocked ? "" : "warn"}" style="height:26px;font-size:11px;" onclick="toggleAllCamerasNet(${!allNetBlocked})">
+          <button class="btn-ghost ${allNetBlocked ? "" : "warn"}" style="height:26px;font-size:11px;" ${dis} onclick="toggleAllCamerasNet(${!allNetBlocked})">
             ${allNetBlocked ? "Unblock All Net" : "Block All Net"}
           </button>
         </div>
       </div>
-      <div class="card-stack">${cameras.map(renderDeviceCard).join("")}</div>
+      <div class="card-stack">${cameras.map(d => renderDeviceCard(d, dis)).join("")}</div>
     `;
   }
 
   if (onlineOthers.length) {
     html += `
       <div class="section-head">
-        <div class="section-label">Online Devices</div>
-        <span class="section-count">${onlineOthers.length}</span>
+        <div class="section-label ok">Online (${onlineOthers.length})</div>
       </div>
-      <div class="card-stack">${onlineOthers.map(renderDeviceCard).join("")}</div>
+      <div class="card-stack">${onlineOthers.map(d => renderDeviceCard(d, dis)).join("")}</div>
     `;
   }
 
   if (offlineBlocked.length) {
     html += `
       <div class="section-head">
-        <div class="section-label faint">Blocked / Offline</div>
-        <span class="section-count">${offlineBlocked.length}</span>
+        <div class="section-label danger">Blocked / Offline (${offlineBlocked.length})</div>
       </div>
-      <div class="card-stack">${offlineBlocked.map(renderDeviceCard).join("")}</div>
+      <div class="card-stack">${offlineBlocked.map(d => renderDeviceCard(d, dis)).join("")}</div>
     `;
   }
 
   container.innerHTML = html;
 }
 
-function renderDeviceCard(d) {
-  const cls = d.wifiBlocked ? "is-wifi-blocked" : (d.internetBlocked ? "is-net-blocked" : "");
+function renderDeviceCard(d, dis) {
+  const cls = d.wifiBlocked
+    ? "is-wifi-blocked"
+    : (d.internetBlocked ? "is-net-blocked" : (d.isSelf ? "is-self" : ""));
+  const iconCls = d.wifiBlocked
+    ? "wifi-off"
+    : (d.internetBlocked ? "net-off" : (d.isSelf ? "self" : (d.online ? "" : "offline")));
+
   const metaParts = [];
   if (d.online) {
     if (d.ip) metaParts.push(d.ip);
@@ -637,6 +766,13 @@ function renderDeviceCard(d) {
 
   const tags = [];
   if (d.isSelf) tags.push('<span class="tag accent">THIS PC</span>');
+  if (d.online) {
+    if (d.connType && d.connType.toLowerCase() === "lan") {
+      tags.push('<span class="tag">LAN</span>');
+    } else if (d.ssid) {
+      tags.push(`<span class="tag">${esc(d.ssid)}</span>`);
+    }
+  }
   if (d.model) {
     const ml = d.model.trim().toLowerCase();
     if (ml !== d.displayName.trim().toLowerCase() && !GENERIC_MODELS.has(ml)) {
@@ -647,7 +783,7 @@ function renderDeviceCard(d) {
   return `
     <div class="glass-card device-card ${cls}">
       <div class="dev-left">
-        <div class="dev-icon ${d.online ? "" : "offline"}">${catIcon(d.category)}</div>
+        <div class="dev-icon ${iconCls}">${catIcon(d.category)}</div>
         <div class="dev-info">
           <div class="dev-title-row">
             <span class="dev-title">${esc(d.displayName)}</span>
@@ -658,17 +794,17 @@ function renderDeviceCard(d) {
       </div>
 
       <div class="dev-controls">
-        <button class="access-btn ${d.wifiBlocked ? "wifi-off" : ""}" onclick="toggleWifi('${d.mac}', ${!d.wifiBlocked}, ${d.isSelf})">
+        <button class="access-btn ${d.wifiBlocked ? "wifi-off" : ""}" ${dis} onclick="toggleWifi('${d.mac}', ${!d.wifiBlocked}, ${d.isSelf})">
           <span class="access-k">WiFi</span>
           <span class="access-v"><span class="dot"></span>${d.wifiBlocked ? "Blocked" : "Allowed"}</span>
         </button>
 
-        <button class="access-btn ${d.internetBlocked ? "net-off" : ""}" onclick="toggleInternetByMac('${d.mac}', ${!d.internetBlocked}, ${d.isSelf})">
+        <button class="access-btn ${d.internetBlocked ? "net-off" : ""}" ${dis} onclick="toggleInternetByMac('${d.mac}', ${!d.internetBlocked}, ${d.isSelf})">
           <span class="access-k">Internet</span>
           <span class="access-v"><span class="dot"></span>${d.internetBlocked ? "Blocked" : "Allowed"}</span>
         </button>
 
-        <button class="edit-icon-btn" onclick="openNickModalByMac('${d.mac}')" aria-label="Rename device">
+        <button class="edit-icon-btn" ${dis} onclick="openNickModalByMac('${d.mac}')" aria-label="Rename device">
           <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
         </button>
       </div>
@@ -708,8 +844,8 @@ async function waitForRouterReconnect() {
       if (res) {
         dashboard = res;
         rebooting = false;
-        busy = false;
-        document.getElementById("btnRestartWifi").disabled = false;
+        refreshFailCount = 0;
+        setBusyState(false, false);
         updateAll();
         showToast("Back online");
         return;
@@ -718,8 +854,7 @@ async function waitForRouterReconnect() {
     await sleep(4000);
   }
   rebooting = false;
-  busy = false;
-  document.getElementById("btnRestartWifi").disabled = false;
+  setBusyState(false, false);
   const tag = document.getElementById("connTag");
   tag.textContent = "OFFLINE";
   tag.className = "tag warn";
@@ -741,10 +876,8 @@ async function requestRestartWifi() {
   );
   if (!ok) return;
 
-  const btn = document.getElementById("btnRestartWifi");
   rebooting = true;
-  busy = true;
-  btn.disabled = true;
+  setBusyState(true, false);
   try {
     await invoke("dito_reboot");
     const tag = document.getElementById("connTag");
@@ -754,8 +887,7 @@ async function requestRestartWifi() {
     waitForRouterReconnect();
   } catch (e) {
     rebooting = false;
-    busy = false;
-    btn.disabled = false;
+    setBusyState(false, false);
     showToast(String(e), true);
   }
 }
@@ -769,7 +901,7 @@ async function toggleWifi(mac, block, isSelf) {
 
 async function toggleInternetByMac(mac, block, isSelf) {
   const dev = dashboard ? dashboard.devices.find(d => d.mac === mac) : null;
-  const hostname = dev ? dev.displayName : mac;
+  const hostname = dev ? (dev.customName || dev.displayName || dev.rawHostname || mac) : mac;
   if (block && isSelf) {
     if (!(await confirmSelf("This will cut internet access on your PC."))) return;
   }
@@ -792,35 +924,57 @@ async function toggleAllCamerasNet(block) {
   if (!dashboard) return;
   const cams = dashboard.devices.filter(d => d.category === "camera");
   if (!cams.length) return;
-  await runInternet(cams.map(c => ({ mac: c.mac, hostname: c.displayName, block })), block ? "Cameras net blocked" : "Cameras net allowed");
+  await runInternet(
+    cams.map(c => ({ mac: c.mac, hostname: c.customName || c.displayName || c.rawHostname || c.mac, block })),
+    block ? "Cameras net blocked" : "Cameras net allowed"
+  );
 }
 
 async function runWifi(changes, okMsg) {
-  if (busy) return;
-  busy = true;
+  if (busy || rebooting) return false;
+  setBusyState(true, false);
   try {
     dashboard = await invoke("dito_set_wifi_blocks", { changes });
     updateAll();
     showToast(okMsg);
+    return true;
   } catch (e) {
     showToast(String(e), true);
+    return false;
   } finally {
-    busy = false;
+    setBusyState(false, false);
   }
 }
 
 async function runInternet(changes, okMsg) {
-  if (busy) return;
-  busy = true;
+  if (busy || rebooting) return false;
+  setBusyState(true, false);
   try {
     dashboard = await invoke("dito_set_internet_blocks", { changes });
     updateAll();
-    showToast(okMsg);
+    const blockingAny = changes.some(c => c.block);
+    if (dashboard.notice) {
+      showToast(dashboard.notice);
+    } else if (blockingAny && dashboard.sessionsReset) {
+      showToast(`${okMsg} (sessions reset)`);
+    } else {
+      showToast(okMsg);
+    }
+    return true;
   } catch (e) {
     showToast(String(e), true);
+    return false;
   } finally {
-    busy = false;
+    setBusyState(false, false);
   }
+}
+
+function syncBlockMacButtons() {
+  const macEl = document.getElementById("manualBlockMac");
+  if (!macEl) return;
+  const disabled = !macEl.value.trim() || busy || rebooting;
+  document.getElementById("btnManualNet").disabled = disabled;
+  document.getElementById("btnManualWifi").disabled = disabled;
 }
 
 function openBlockMacModal() {
@@ -829,8 +983,10 @@ function openBlockMacModal() {
     showToast("Sign in first", true);
     return;
   }
+  document.getElementById("blockMacErr").style.display = "none";
   document.getElementById("manualBlockMac").value = "";
   document.getElementById("manualBlockLabel").value = "";
+  syncBlockMacButtons();
   document.getElementById("blockMacModal").style.display = "flex";
   document.getElementById("manualBlockMac").focus();
 }
@@ -841,17 +997,52 @@ function closeBlockMacModal() {
 
 async function submitManualWifi() {
   const mac = document.getElementById("manualBlockMac").value.trim();
-  if (!mac) return;
-  closeBlockMacModal();
-  await runWifi([{ mac, block: true }], "WiFi blocked");
+  const label = document.getElementById("manualBlockLabel").value.trim();
+  const err = document.getElementById("blockMacErr");
+  if (!mac || busy || rebooting) return;
+  err.style.display = "none";
+  setBusyState(true, false);
+  try {
+    dashboard = await invoke("dito_set_wifi_blocks", {
+      changes: [{ mac, block: true, label: label || null }]
+    });
+    closeBlockMacModal();
+    updateAll();
+    showToast("WiFi blocked");
+  } catch (e) {
+    err.textContent = String(e);
+    err.style.display = "block";
+  } finally {
+    setBusyState(false, false);
+  }
 }
 
 async function submitManualInternet() {
   const mac = document.getElementById("manualBlockMac").value.trim();
   const label = document.getElementById("manualBlockLabel").value.trim();
-  if (!mac) return;
-  closeBlockMacModal();
-  await runInternet([{ mac, hostname: label || mac, block: true }], "Internet blocked");
+  const err = document.getElementById("blockMacErr");
+  if (!mac || busy || rebooting) return;
+  err.style.display = "none";
+  setBusyState(true, false);
+  try {
+    dashboard = await invoke("dito_set_internet_blocks", {
+      changes: [{ mac, hostname: label || mac, block: true, saveLabel: Boolean(label) }]
+    });
+    closeBlockMacModal();
+    updateAll();
+    if (dashboard.notice) {
+      showToast(dashboard.notice);
+    } else if (dashboard.sessionsReset) {
+      showToast("Internet blocked (sessions reset)");
+    } else {
+      showToast("Internet blocked");
+    }
+  } catch (e) {
+    err.textContent = String(e);
+    err.style.display = "block";
+  } finally {
+    setBusyState(false, false);
+  }
 }
 
 function openNickModal(mac, current) {
@@ -872,16 +1063,28 @@ async function resetNickModal() {
 }
 
 async function saveNickModal() {
+  if (busy || rebooting) return;
   const nickname = document.getElementById("nickInput").value.trim();
+  setBusyState(true, false);
   try {
     dashboard = await invoke("set_device_nickname", { mac: nickTargetMac, nickname });
     closeNickModal();
     updateAll();
-    showToast(nickname ? "Saved" : "Reset");
+    showToast(nickname ? `Renamed to ${nickname}` : "Nickname cleared");
   } catch (e) {
     showToast(String(e), true);
+  } finally {
+    setBusyState(false, false);
   }
 }
+
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape") {
+    if (document.getElementById("confirmModal").style.display === "flex") closeConfirm(false);
+    else if (document.getElementById("nickModal").style.display === "flex") closeNickModal();
+    else if (document.getElementById("blockMacModal").style.display === "flex") closeBlockMacModal();
+  }
+});
 
 async function bootstrap() {
   try {
@@ -899,6 +1102,7 @@ async function bootstrap() {
   } catch (_) {
     switchView("login");
   }
+  syncControls();
   resetTimer();
 }
 

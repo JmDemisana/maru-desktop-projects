@@ -56,12 +56,15 @@ pub async fn discover_lan_names(ips: &[String], local_ip: &str) -> HashMap<Strin
     let mut join_set = tokio::task::JoinSet::new();
 
     for (ip, loc) in ssdp_locs {
+        if ip == local_ip {
+            continue;
+        }
         let c = http.clone();
         join_set.spawn(async move { fetch_ssdp_xml(&c, &ip, &loc).await });
     }
 
     for ip in ips {
-        if ip == local_ip {
+        if ip.is_empty() || ip == local_ip {
             continue;
         }
         let ip_s = ip.clone();
@@ -71,7 +74,9 @@ pub async fn discover_lan_names(ips: &[String], local_ip: &str) -> HashMap<Strin
 
     while let Some(res) = join_set.join_next().await {
         if let Ok(Some(info)) = res {
-            // Prefer SSDP/Chromecast/HTTP friendly names over generic entries
+            if info.ip == local_ip {
+                continue;
+            }
             let replace = match results.get(&info.ip) {
                 None => true,
                 Some(prev) => prev.friendly_name.is_empty() || info.model.len() > prev.model.len(),
@@ -84,6 +89,9 @@ pub async fn discover_lan_names(ips: &[String], local_ip: &str) -> HashMap<Strin
 
     // 4. Fill NetBIOS names where HTTP/SSDP didn't provide a nicer name
     for (ip, name) in nb_names {
+        if ip == local_ip {
+            continue;
+        }
         results.entry(ip.clone()).or_insert_with(|| DiscoveredDeviceInfo {
             ip,
             friendly_name: name,
@@ -108,6 +116,60 @@ pub async fn discover_lan_names(ips: &[String], local_ip: &str) -> HashMap<Strin
     results
 }
 
+/// Returns true if a hostname or label is only a fallback placeholder (raw MAC,
+/// `dev_XXXXXX`, `Unknown Device N`, `Blocked Device N`, or empty).
+pub fn is_placeholder_name(name: &str, mac: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let upper = trimmed.to_uppercase();
+    let mac_upper = mac.trim().to_uppercase();
+    let mac_compact = mac_upper.replace(':', "");
+    if upper == mac_upper || upper.replace('-', ":") == mac_upper || upper == mac_compact {
+        return true;
+    }
+    if upper.len() == 17 && (upper.matches(':').count() == 5 || upper.matches('-').count() == 5) {
+        return true;
+    }
+    if upper.starts_with("DEV_") && upper.len() == 10 && upper[4..].chars().all(|c| c.is_ascii_hexdigit()) {
+        return true;
+    }
+    if let Some(rest) = upper.strip_prefix("UNKNOWN DEVICE ") {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return true;
+        }
+    }
+    if let Some(rest) = upper.strip_prefix("BLOCKED DEVICE ") {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Numeric IPv4 sort key so 192.168.8.20 sorts before 192.168.8.105.
+pub fn ipv4_sort_key(ip: &str) -> (u8, u8, u8, u8, u8) {
+    let parts: Vec<&str> = ip.trim().split('.').collect();
+    if parts.len() == 4 {
+        if let (Ok(a), Ok(b), Ok(c), Ok(d)) = (
+            parts[0].parse::<u8>(),
+            parts[1].parse::<u8>(),
+            parts[2].parse::<u8>(),
+            parts[3].parse::<u8>(),
+        ) {
+            return (0, a, b, c, d);
+        }
+    }
+    (1, 255, 255, 255, 255)
+}
+
+fn has_word_token(upper: &str, token: &str) -> bool {
+    upper
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part == token)
+}
+
 /// Resolves well-known model codes, hostnames, and MAC prefixes into clean human names.
 pub fn infer_from_hostname_and_mac(hostname: &str, mac: &str) -> (Option<String>, Option<String>, String) {
     let h = hostname.trim();
@@ -129,30 +191,46 @@ pub fn infer_from_hostname_and_mac(hostname: &str, mac: &str) -> (Option<String>
     if hu.starts_with("BRW") && hu.len() >= 12 {
         return (Some("Brother Printer".to_string()), Some(h.to_string()), "printer".to_string());
     }
+    if hu.contains("IPCAM") || hu.contains("CCTV") || has_word_token(&hu, "CAM") || has_word_token(&hu, "CAMERA") {
+        return (Some(humanize_hostname(h)), Some("IP Camera".to_string()), "camera".to_string());
+    }
     if hu.contains("MATEPAD") || hu.starts_with("BAH") || hu.starts_with("DBY") || hu.starts_with("BTK") {
         return (Some(humanize_hostname(h)), Some("Huawei Tablet".to_string()), "tablet".to_string());
     }
-    if hu.contains("TAB") || hu.contains("IPAD") {
+    if has_word_token(&hu, "TAB") || hu.contains("IPAD") || hu.contains("TABLET") {
         return (Some(humanize_hostname(h)), Some("Tablet".to_string()), "tablet".to_string());
     }
-    if hu.contains("BRAVIA") || hu.contains("CHROMECAST") || hu.contains("ANDROIDTV") || hu.contains("TV") {
+    if hu.contains("BRAVIA") || hu.contains("CHROMECAST") || hu.contains("ANDROIDTV") || has_word_token(&hu, "TV") {
         return (Some(humanize_hostname(h)), Some("Smart TV".to_string()), "tv".to_string());
     }
     if hu.contains("REDMI") || hu.contains("POCO") || hu.contains("XIAOMI") {
         return (Some(humanize_hostname(h)), Some("Xiaomi / Redmi".to_string()), "phone".to_string());
     }
-    if hu.contains("IPHONE") || hu.contains("PHONE") || hu.starts_with("SM-") || hu.contains("GALAXY") || hu.contains("OPPO") || hu.contains("VIVO") || hu.contains("REALME") || hu.contains("PIXEL") {
+    if hu.contains("IPHONE")
+        || has_word_token(&hu, "PHONE")
+        || hu.starts_with("SM-")
+        || hu.contains("GALAXY")
+        || hu.contains("OPPO")
+        || hu.contains("VIVO")
+        || hu.contains("REALME")
+        || hu.contains("PIXEL")
+        || hu.contains("ONEPLUS")
+        || hu.contains("TECNO")
+        || hu.contains("INFINIX")
+    {
         return (Some(humanize_hostname(h)), Some("Smartphone".to_string()), "phone".to_string());
     }
-    if hu.contains("DESKTOP") || hu.contains("LAPTOP") || hu.contains("PC") || hu.contains("MACBOOK") {
+    if hu.contains("DESKTOP")
+        || hu.contains("LAPTOP")
+        || hu.contains("MACBOOK")
+        || hu.starts_with("WIN-")
+        || has_word_token(&hu, "PC")
+    {
         return (Some(humanize_hostname(h)), Some("Computer".to_string()), "pc".to_string());
     }
 
-    // Ignore hostnames that are just raw MAC addresses
-    let looks_like_mac = h.is_empty()
-        || h.eq_ignore_ascii_case(&mu)
-        || (h.len() == 17 && h.matches(':').count() == 5);
-    if !looks_like_mac {
+    // Ignore hostnames that are just raw MAC addresses or dev_XXXXXX fallbacks
+    if !is_placeholder_name(h, &mu) {
         return (Some(humanize_hostname(h)), None, "device".to_string());
     }
 
@@ -161,7 +239,7 @@ pub fn infer_from_hostname_and_mac(hostname: &str, mac: &str) -> (Option<String>
     (None, vendor.map(|s| s.to_string()), "device".to_string())
 }
 
-fn humanize_hostname(raw: &str) -> String {
+pub fn humanize_hostname(raw: &str) -> String {
     let mut s = raw.trim().to_string();
     // "John-Marc-s-Tab-A8" -> "John-Marc's Tab A8", "Redmi-Note-14" -> "Redmi Note 14"
     s = s.replace("-s-", "'s ");
@@ -367,6 +445,30 @@ mod tests {
 
         let (_, _, cat3) = infer_from_hostname_and_mac("rtthread", "C8:47:8C:A4:05:12");
         assert_eq!(cat3, "camera");
+
+        let (name4, _, cat4) = infer_from_hostname_and_mac("Nanami-Phone", "B6:9A:7E:ED:71:0A");
+        assert_eq!(name4.as_deref(), Some("Nanami-Phone"));
+        assert_eq!(cat4, "phone");
+    }
+
+    #[test]
+    fn word_boundary_inference_avoids_false_positives() {
+        let (_, _, cat_cam) = infer_from_hostname_and_mac("IPCAM-01", "10:20:30:40:50:60");
+        assert_eq!(cat_cam, "camera");
+
+        let (_, _, cat_dev) = infer_from_hostname_and_mac("STABLE-NODE", "10:20:30:40:50:60");
+        assert_eq!(cat_dev, "device");
+    }
+
+    #[test]
+    fn placeholder_and_ipv4_sorting_work() {
+        assert!(is_placeholder_name("Blocked Device 2", "AA:BB:CC:DD:EE:FF"));
+        assert!(is_placeholder_name("dev_DDEEFF", "AA:BB:CC:DD:EE:FF"));
+        assert!(is_placeholder_name("AA:BB:CC:DD:EE:FF", "AA:BB:CC:DD:EE:FF"));
+        assert!(!is_placeholder_name("House TV", "AA:BB:CC:DD:EE:FF"));
+
+        assert!(ipv4_sort_key("192.168.8.20") < ipv4_sort_key("192.168.8.105"));
+        assert!(ipv4_sort_key("192.168.8.105") < ipv4_sort_key(""));
     }
 
     #[test]

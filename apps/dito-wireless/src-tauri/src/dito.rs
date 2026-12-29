@@ -11,8 +11,9 @@ type HmacMd5 = Hmac<Md5>;
 
 const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const LOGIN_HMAC_KEY: &[u8] = b"0123456789";
-const MAX_WIFI_BLACKLIST: usize = 8;
-const MAX_INTERNET_BLACKLIST: usize = 64;
+pub const MAX_WIFI_BLACKLIST: usize = 8;
+pub const MAX_INTERNET_BLACKLIST: usize = 64;
+const SESSION_RESET_PULSE_MS: u64 = 1500;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +50,13 @@ pub struct DitoRouterState {
     pub internet_max_slots: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct InternetBlockOutcome {
+    pub state: DitoRouterState,
+    pub sessions_reset: bool,
+    pub notice: Option<String>,
+}
+
 pub struct DitoClient {
     http: Client,
     pub base_url: String,
@@ -60,6 +68,28 @@ pub struct DitoClient {
     logged_in: bool,
 }
 
+pub fn normalize_router_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "http://192.168.8.1".to_string();
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    }
+}
+
+pub fn extract_router_host(url: &str) -> String {
+    let normalized = normalize_router_url(url);
+    let without_scheme = normalized
+        .strip_prefix("http://")
+        .or_else(|| normalized.strip_prefix("https://"))
+        .unwrap_or(&normalized);
+    let host_port = without_scheme.split('/').next().unwrap_or("192.168.8.1");
+    host_port.split(':').next().unwrap_or("192.168.8.1").to_string()
+}
+
 impl DitoClient {
     pub fn new(base_url: String) -> Self {
         let http = Client::builder()
@@ -69,7 +99,7 @@ impl DitoClient {
             .expect("failed to build reqwest client");
         Self {
             http,
-            base_url: base_url.trim_end_matches('/').to_string(),
+            base_url: normalize_router_url(&base_url),
             username: String::new(),
             password: String::new(),
             prikey_hex: String::new(),
@@ -117,7 +147,7 @@ impl DitoClient {
         username: &str,
         password: &str,
     ) -> Result<(), String> {
-        let clean_url = base_url.trim().trim_end_matches('/').to_string();
+        let clean_url = normalize_router_url(base_url);
         if clean_url != self.base_url {
             self.http = Client::builder()
                 .cookie_store(true)
@@ -253,6 +283,7 @@ impl DitoClient {
                         .get("rt_hosts_ssid")
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
+                        .trim()
                         .to_string(),
                     uptime: item
                         .get("rt_hosts_uptime")
@@ -343,6 +374,57 @@ impl DitoClient {
         })
     }
 
+    async fn apply_wifi_acl(&mut self, mode: &str, deny: &[String]) -> Result<(), String> {
+        if mode != "deny" || deny.is_empty() {
+            // Try clearing deny list along with disabling ACL; fall back to mode-only if router rejects empty list
+            let resp = self
+                .call_authed(
+                    "/action/wifi_set_macfilter_params",
+                    &json!({
+                        "wifi_macfilter_mode": "acl_disable",
+                        "wifi_macfilter_deny_list": ""
+                    }),
+                )
+                .await;
+            let ok = resp
+                .as_ref()
+                .ok()
+                .and_then(|v| v.get("retcode").and_then(|r| r.as_i64()))
+                == Some(0);
+            if ok {
+                return Ok(());
+            }
+            let fallback = self
+                .call_authed(
+                    "/action/wifi_set_macfilter_params",
+                    &json!({
+                        "wifi_macfilter_mode": "acl_disable"
+                    }),
+                )
+                .await?;
+            let ret = fallback.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
+            if ret != 0 {
+                return Err(format!("Router rejected WiFi blacklist disable (retcode={ret})"));
+            }
+            return Ok(());
+        }
+
+        let resp = self
+            .call_authed(
+                "/action/wifi_set_macfilter_params",
+                &json!({
+                    "wifi_macfilter_mode": "deny",
+                    "wifi_macfilter_deny_list": deny.join(";")
+                }),
+            )
+            .await?;
+        let ret = resp.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
+        if ret != 0 {
+            return Err(format!("Router rejected WiFi blacklist update (retcode={ret})"));
+        }
+        Ok(())
+    }
+
     /// Block or unblock MACs from WiFi Access (/action/wifi_set_macfilter_params).
     /// Completely disconnects devices from WiFi (up to 8 MACs).
     pub async fn set_wifi_blocks(
@@ -350,7 +432,9 @@ impl DitoClient {
         changes: &[(String, bool)],
     ) -> Result<DitoRouterState, String> {
         let state = self.get_state().await?;
-        let mut deny = state.wifi_blacklist;
+        // Only carry forward existing deny_list entries when deny mode is actually active.
+        // Otherwise stale entries left over after acl_disable would get silently re-blocked!
+        let mut deny = active_wifi_blacklist(&state);
 
         for (raw_mac, block) in changes {
             let mac = normalize_mac(raw_mac)?;
@@ -358,7 +442,7 @@ impl DitoClient {
                 if !deny.iter().any(|m| m.eq_ignore_ascii_case(&mac)) {
                     if deny.len() >= MAX_WIFI_BLACKLIST {
                         return Err(format!(
-                            "WiFi Access Blacklist is full ({MAX_WIFI_BLACKLIST}/{MAX_WIFI_BLACKLIST} slots). Remove a MAC or use Block from Internet Access (64 slots)."
+                            "WiFi Access Blacklist is full ({MAX_WIFI_BLACKLIST}/{MAX_WIFI_BLACKLIST} slots). Remove a MAC or use Block Internet (64 slots)."
                         ));
                     }
                     deny.push(mac);
@@ -368,33 +452,25 @@ impl DitoClient {
             }
         }
 
-        let payload = if deny.is_empty() {
-            json!({
-                "wifi_macfilter_mode": "acl_disable"
-            })
+        if deny.is_empty() {
+            self.apply_wifi_acl("acl_disable", &[]).await?;
         } else {
-            json!({
-                "wifi_macfilter_mode": "deny",
-                "wifi_macfilter_deny_list": deny.join(";")
-            })
-        };
-
-        let resp = self
-            .call_authed("/action/wifi_set_macfilter_params", &payload)
-            .await?;
-        let ret = resp.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
-        if ret != 0 {
-            return Err(format!("Router rejected WiFi blacklist update (retcode={ret})"));
+            self.apply_wifi_acl("deny", &deny).await?;
         }
         self.get_state().await
     }
 
     /// Block or unblock MACs from Internet Access (/action/router_set_macfilter_params).
-    /// Blocks WAN/Internet while keeping local LAN alive (up to 64 MACs).
+    /// Blocks WAN/Internet (IPv4 + IPv6) while keeping local LAN alive (up to 64 MACs).
+    /// Because DITO CPE iptables places `ACCEPT state RELATED,ESTABLISHED` above
+    /// `FORWARD_MACFILTE` / `FORWARD_MACFILTE6`, newly blocked online WiFi clients
+    /// (excluding self) receive a brief 1.5s surgical hostapd ACL deauth pulse so their
+    /// already-open TCP/UDP/QUIC/P2P streams drop immediately without disturbing other clients.
     pub async fn set_internet_blocks(
         &mut self,
         changes: &[(String, String, bool)],
-    ) -> Result<DitoRouterState, String> {
+        self_ip: &str,
+    ) -> Result<InternetBlockOutcome, String> {
         let mut state = self.get_state().await?;
 
         let adding_any = changes.iter().any(|(_, _, block)| *block);
@@ -417,23 +493,31 @@ impl DitoClient {
 
         let mut used_ids: Vec<usize> = state.internet_blacklist.iter().map(|e| e.id).collect();
         let mut existing = state.internet_blacklist.clone();
+        let mut newly_blocked_macs: Vec<String> = Vec::new();
 
         for (raw_mac, raw_host, block) in changes {
             let mac = normalize_mac(raw_mac)?;
             let clean_host = sanitize_hostname(raw_host, &mac);
 
             if *block {
-                if let Some(entry) = existing.iter().find(|e| e.mac.eq_ignore_ascii_case(&mac)) {
+                if let Some(entry) = existing.iter_mut().find(|e| e.mac.eq_ignore_ascii_case(&mac)) {
                     if !entry.enabled {
                         let info = format!("{},{},{},enable", entry.id, clean_host, mac);
-                        self.call_authed(
-                            "/action/router_set_macfilter_params",
-                            &json!({
-                                "rt_obj_opt_type": "modify",
-                                "rt_obj_value_info": info
-                            }),
-                        )
-                        .await?;
+                        let r = self
+                            .call_authed(
+                                "/action/router_set_macfilter_params",
+                                &json!({
+                                    "rt_obj_opt_type": "modify",
+                                    "rt_obj_value_info": info
+                                }),
+                            )
+                            .await?;
+                        let ret = r.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
+                        if ret != 0 {
+                            return Err(format!("Failed to enable {mac} in Internet Blacklist (retcode={ret})"));
+                        }
+                        entry.enabled = true;
+                        entry.hostname = clean_host;
                     }
                 } else {
                     let slot = (0..MAX_INTERNET_BLACKLIST)
@@ -457,30 +541,110 @@ impl DitoClient {
                     existing.push(InternetBlockEntry {
                         id: slot,
                         hostname: clean_host,
-                        mac,
+                        mac: mac.clone(),
                         enabled: true,
                     });
                 }
-            } else if let Some(pos) = existing.iter().position(|e| e.mac.eq_ignore_ascii_case(&mac)) {
-                let entry = existing.remove(pos);
-                used_ids.retain(|&id| id != entry.id);
-                let r = self
-                    .call_authed(
-                        "/action/router_set_macfilter_params",
-                        &json!({
-                            "rt_obj_opt_type": "del",
-                            "rt_obj_value_info": entry.id.to_string()
-                        }),
-                    )
-                    .await?;
-                let ret = r.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
-                if ret != 0 {
-                    return Err(format!("Failed to remove {mac} from Internet Blacklist (retcode={ret})"));
+                if !newly_blocked_macs.iter().any(|m| m.eq_ignore_ascii_case(&mac)) {
+                    newly_blocked_macs.push(mac);
+                }
+            } else {
+                // Remove ALL matching entries (in case duplicates exist from router web UI)
+                let matching_ids: Vec<usize> = existing
+                    .iter()
+                    .filter(|e| e.mac.eq_ignore_ascii_case(&mac))
+                    .map(|e| e.id)
+                    .collect();
+                for entry_id in matching_ids {
+                    let r = self
+                        .call_authed(
+                            "/action/router_set_macfilter_params",
+                            &json!({
+                                "rt_obj_opt_type": "del",
+                                "rt_obj_value_info": entry_id.to_string()
+                            }),
+                        )
+                        .await?;
+                    let ret = r.get("retcode").and_then(|v| v.as_i64()).unwrap_or(-1);
+                    if ret != 0 {
+                        return Err(format!("Failed to remove {mac} from Internet Blacklist (retcode={ret})"));
+                    }
+                    existing.retain(|e| e.id != entry_id);
+                    used_ids.retain(|&id| id != entry_id);
                 }
             }
         }
 
-        self.get_state().await
+        // Surgical session-reset pulse for newly blocked online WiFi devices (never self!)
+        let mut sessions_reset = false;
+        let mut notice: Option<String> = None;
+
+        if !newly_blocked_macs.is_empty() {
+            let active_wifi = active_wifi_blacklist(&state);
+            let to_kick: Vec<String> = newly_blocked_macs
+                .iter()
+                .filter(|mac| {
+                    let is_already_wifi_blocked = active_wifi.iter().any(|m| m.eq_ignore_ascii_case(mac));
+                    if is_already_wifi_blocked {
+                        return false;
+                    }
+                    state.hosts.iter().any(|h| {
+                        h.mac.eq_ignore_ascii_case(mac)
+                            && h.conn_type.eq_ignore_ascii_case("wifi")
+                            && (self_ip.is_empty() || h.ip != self_ip)
+                    })
+                })
+                .cloned()
+                .collect();
+
+            if !to_kick.is_empty() {
+                if state.wifi_mode == "acl_disable" || state.wifi_mode == "deny" {
+                    let orig_mode = state.wifi_mode.clone();
+                    let orig_deny = active_wifi;
+                    let free_slots = MAX_WIFI_BLACKLIST.saturating_sub(orig_deny.len());
+                    if free_slots > 0 {
+                        let mut pulse_ok = true;
+                        for chunk in to_kick.chunks(free_slots) {
+                            let mut temp_deny = orig_deny.clone();
+                            temp_deny.extend(chunk.iter().cloned());
+                            if self.apply_wifi_acl("deny", &temp_deny).await.is_ok() {
+                                tokio::time::sleep(Duration::from_millis(SESSION_RESET_PULSE_MS)).await;
+                                // Always restore prior WiFi ACL with retries
+                                let mut restored = false;
+                                for _ in 0..3 {
+                                    if self.apply_wifi_acl(&orig_mode, &orig_deny).await.is_ok() {
+                                        restored = true;
+                                        break;
+                                    }
+                                    tokio::time::sleep(Duration::from_millis(400)).await;
+                                }
+                                if !restored {
+                                    pulse_ok = false;
+                                }
+                            } else {
+                                pulse_ok = false;
+                            }
+                        }
+                        if pulse_ok {
+                            sessions_reset = true;
+                        } else {
+                            notice = Some("Internet blocked; reconnect device to drop active sessions".to_string());
+                        }
+                    } else {
+                        notice = Some("Internet blocked (WiFi blacklist 8/8 full; reconnect device to drop active sessions)".to_string());
+                    }
+                } else {
+                    notice = Some("Internet blocked (WiFi whitelist active; reconnect device to drop active sessions)".to_string());
+                }
+            }
+        }
+
+        let fresh = self.get_state().await?;
+        Ok(InternetBlockOutcome {
+            state: fresh,
+            sessions_reset,
+            notice,
+        })
     }
 
     /// Reboots the DITO Home WiFi router (/action/reboot).
@@ -511,8 +675,22 @@ impl DitoClient {
     }
 }
 
+pub fn active_wifi_blacklist(state: &DitoRouterState) -> Vec<String> {
+    if state.wifi_mode != "deny" {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for m in &state.wifi_blacklist {
+        let up = m.trim().to_uppercase();
+        if !up.is_empty() && !out.contains(&up) {
+            out.push(up);
+        }
+    }
+    out
+}
+
 pub fn is_reboot_disconnect_ok(err: &str) -> bool {
-    !err.starts_with("Router HTTP ")
+    !err.starts_with("Router HTTP ") && !err.starts_with("Router rejected WiFi restart")
 }
 
 pub fn normalize_mac(raw: &str) -> Result<String, String> {
@@ -527,7 +705,7 @@ pub fn normalize_mac(raw: &str) -> Result<String, String> {
     Ok(cleaned)
 }
 
-fn sanitize_hostname(raw: &str, fallback_mac: &str) -> String {
+pub fn sanitize_hostname(raw: &str, fallback_mac: &str) -> String {
     let filtered: String = raw
         .trim()
         .chars()
@@ -618,9 +796,34 @@ mod tests {
     }
 
     #[test]
-    fn reboot_disconnect_check_rejects_http_errors() {
+    fn normalize_router_url_and_host_work() {
+        assert_eq!(normalize_router_url("192.168.8.1"), "http://192.168.8.1");
+        assert_eq!(normalize_router_url("  https://192.168.1.1/ "), "https://192.168.1.1");
+        assert_eq!(normalize_router_url(""), "http://192.168.8.1");
+        assert_eq!(extract_router_host("http://192.168.8.1:8080/common"), "192.168.8.1");
+    }
+
+    #[test]
+    fn active_wifi_blacklist_ignores_stale_entries_when_disabled() {
+        let st = DitoRouterState {
+            connected: true,
+            router_url: "http://192.168.8.1".into(),
+            hosts: vec![],
+            wifi_mode: "acl_disable".into(),
+            wifi_blacklist: vec!["AA:BB:CC:DD:EE:FF".into()],
+            wifi_max_slots: MAX_WIFI_BLACKLIST,
+            internet_mode: "disablefilter".into(),
+            internet_blacklist: vec![],
+            internet_max_slots: MAX_INTERNET_BLACKLIST,
+        };
+        assert!(active_wifi_blacklist(&st).is_empty());
+    }
+
+    #[test]
+    fn reboot_disconnect_check_rejects_http_and_retcode_errors() {
         assert!(!is_reboot_disconnect_ok("Router HTTP 403 on /action/reboot"));
         assert!(!is_reboot_disconnect_ok("Router HTTP 500 on /action/reboot"));
+        assert!(!is_reboot_disconnect_ok("Router rejected WiFi restart (retcode=1)"));
         assert!(is_reboot_disconnect_ok("Empty response from /action/reboot"));
         assert!(is_reboot_disconnect_ok("Router request /action/reboot failed: connection reset"));
     }
